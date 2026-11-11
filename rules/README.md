@@ -37,6 +37,9 @@ version: 0.1.0
 | [input-validation](input-validation.md) | Checking inputs before work starts |
 | [output-quality](output-quality.md) | Completeness and consistency of results |
 | [uncertainty-handling](uncertainty-handling.md) | Missing information and stated uncertainty |
+| [requirements-interview](requirements-interview.md) | Asking the user for required input before any work |
+| [ui-design-core](ui-design-core.md) | Minimum quality bar for audited or designed screens |
+| [environment-preflight](environment-preflight.md) | Checking required tools and capabilities before the interview |
 | [naming-conventions](naming-conventions.md) | File, directory and identifier naming |
 
 ## Writing a new rule

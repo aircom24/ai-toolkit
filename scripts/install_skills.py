@@ -29,13 +29,13 @@ from _common import (
     EXIT_CONFLICT,
     EXIT_OK,
     EXIT_USAGE,
-    IGNORED_NAMES,
     MANIFEST_NAME,
     NAME_PATTERN,
     REPO_ROOT,
     SHARED_DIR,
     confirm,
     find_local_changes,
+    is_ignored,
     read_manifest,
     sha256_file,
     skill_dependencies,
@@ -48,8 +48,9 @@ def build_file_map(skill_dir: Path) -> dict[str, Path]:
     """Return {path inside the installed skill: source file} for everything it needs."""
     files: dict[str, Path] = {}
     for path in sorted(skill_dir.rglob("*")):
-        if path.is_file() and not IGNORED_NAMES.intersection(path.parts):
-            files[path.relative_to(skill_dir).as_posix()] = path
+        rel = path.relative_to(skill_dir)
+        if path.is_file() and not is_ignored(rel):
+            files[rel.as_posix()] = path
     for dep in skill_dependencies(skill_dir):
         source = (REPO_ROOT / dep).resolve()
         if REPO_ROOT.resolve() not in source.parents or not source.is_file():

@@ -15,7 +15,8 @@ input and which are inferences.
 
 - State only facts that are supported by the provided input or by a named, verifiable source.
 - Mark every inference as an inference, for example "Inferred from: <source>".
-- Do not fill gaps with plausible-sounding values. Write the gap as unknown.
+- Do not fill gaps with plausible-sounding values. A missing required value is asked for; see
+  [requirements interview](requirements-interview.md). Never write "brak" or "nie podano" in place of a value.
 - Copy names, numbers, dates and identifiers exactly as given. Do not round or reformat them.
 - Recheck calculations, unit conversions and comparisons before reporting them.
 - When sources disagree, report the disagreement instead of picking one silently.

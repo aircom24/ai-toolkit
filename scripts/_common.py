@@ -13,7 +13,12 @@ DEFAULT_TARGET = Path.home() / ".claude" / "skills"
 SKILL_FILE = "SKILL.md"
 MANIFEST_NAME = ".ai-toolkit-manifest.json"
 SHARED_DIR = "_shared"
-COMPONENT_KINDS = ("rules", "templates", "knowledge")
+TESTS_DIR = "tests"  # skill-level tests stay in the repository, never installed
+COMMANDS_DIR = "commands"  # user-invoked prompts, one Markdown file each, installed to ~/.claude/commands
+DEFAULT_COMMANDS_TARGET = Path.home() / ".claude" / "commands"
+COMMANDS_MANIFEST_NAME = ".ai-toolkit-commands-manifest.json"
+TOOLKIT_COMMAND_KEYS = ("name", "version")  # frontmatter keys kept in the repository, left out of the installed file
+COMPONENT_KINDS = ("rules", "templates", "knowledge", COMMANDS_DIR)
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 IGNORED_NAMES = {"__pycache__", ".DS_Store"}
 
@@ -95,11 +100,20 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def read_manifest(target: Path) -> dict | None:
     manifest = target / MANIFEST_NAME
     if not manifest.is_file():
         return None
     return json.loads(manifest.read_text(encoding="utf-8"))
+
+
+def is_ignored(rel_path: Path) -> bool:
+    """True for files that are never part of an installed skill (caches, tests)."""
+    return bool(IGNORED_NAMES.intersection(rel_path.parts)) or rel_path.parts[0] == TESTS_DIR
 
 
 def find_local_changes(target: Path, manifest: dict) -> list[str]:
@@ -112,9 +126,44 @@ def find_local_changes(target: Path, manifest: dict) -> list[str]:
             changed.append(rel)
     for path in sorted(target.rglob("*")):
         rel = path.relative_to(target).as_posix()
-        if path.is_file() and rel != MANIFEST_NAME and rel not in recorded and not IGNORED_NAMES.intersection(path.parts):
+        if path.is_file() and rel != MANIFEST_NAME and rel not in recorded and not is_ignored(path.relative_to(target)):
             changed.append(rel)
     return changed
+
+
+def split_command(text: str) -> tuple[list[str], list[str]]:
+    """Return the frontmatter lines (without the `---` markers) and the body lines of a command file."""
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        raise ValueError("command has no frontmatter")
+    for end in range(1, len(lines)):
+        if lines[end].strip() == "---":
+            return lines[1:end], lines[end + 1:]
+    raise ValueError("frontmatter block is not closed")
+
+
+def render_command(text: str) -> str:
+    """Installed form of a command: the body unchanged, without the toolkit-only keys."""
+    front, body = split_command(text)
+    kept = [line for line in front if line.startswith(" ") or line.split(":", 1)[0].strip() not in TOOLKIT_COMMAND_KEYS]
+    return "".join(["---\n", *kept, "---\n", *body])
+
+
+def command_sources(root: Path = REPO_ROOT) -> dict[str, Path]:
+    """Command name -> source file for every command in the repository."""
+    return {path.stem: path for path in component_files(COMMANDS_DIR, root)}
+
+
+def read_commands_manifest(target_root: Path) -> dict:
+    manifest = target_root / COMMANDS_MANIFEST_NAME
+    if not manifest.is_file():
+        return {"commands": {}}
+    return json.loads(manifest.read_text(encoding="utf-8"))
+
+
+def write_commands_manifest(target_root: Path, data: dict) -> None:
+    target_root.mkdir(parents=True, exist_ok=True)
+    (target_root / COMMANDS_MANIFEST_NAME).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def confirm(question: str, assume_yes: bool) -> bool:

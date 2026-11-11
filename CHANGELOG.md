@@ -16,6 +16,81 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `price-research` (0.1.0): finds the cheapest current offers for a product and ranks only offers verified as
+  purchasable, using a ledger tool (`tools/price_ledger.py`) that audits every discovered URL before ranking.
+  Ported from the Factory skill; it now runs a preflight and a requirements interview first instead of assuming
+  the market, `audit --json` exits non-zero on errors, and rankings show the currency from the ledger scope.
+- `price-research` (0.2.0): searches far wider. New `depth` input (`quick`, `standard`, `deep`); discovery runs
+  in rounds (web search, aggregators and categories, per-family seller sweep, per-shop search sweep, saturation)
+  with rules for reading every listing page. The ledger tool tracks sources and product families (`source`,
+  `family`, `saturation`) and `audit` fails while a shop domain, family or saturation round is unchecked. `deep`
+  mode can split the shop sweep by domain between worker agents, using `references/shop-worker.md`; their JSONL
+  shards are merged with the atomic `import` command.
+- `price-research` (0.3.0): prices every option of a variant selector (flavor, color, size) on candidate pages,
+  one ledger row per option, because the default variant often hides a cheaper one; options that cannot be read are
+  listed in `variants_unchecked` and reported. Worker briefs ask for the same.
+- `price-research` (0.4.0): finds better deals and presents them as a page. A new discovery round R6 checks the
+  leading offers for public coupon codes, delivery costs and free-delivery thresholds, multipacks and the 30-day
+  lowest price (EU Omnibus), and the top 3 are rechecked before the report. The ledger tool converts quantities
+  with `quantity_unit` (g, kg, ml, l, pcs …) and blocks unit rankings that mix kg and l, adds the `effective`
+  (coupon plus delivery) and `active` (per unit of active ingredient) metrics, and shows each offer's gap to the
+  best. New `tools/render_report.py` renders the audited ledger as an HTML report page (headline offer, ranking
+  tabs per metric, unconfirmed and rejected rows, method and counts; English or Polish) that is published on
+  claude.ai with the Artifact tool, with a short summary in the chat.
+- `price-research` (0.5.0): every confirmed offer now carries its checkout facts, and `audit` fails without them:
+  delivery cost (or the reason it is not shown), the order value for free delivery (`none`/`unknown` allowed), a
+  documented discount-code sweep (`coupon_checked`: shop and brand code searches, coupon aggregators, the shop's
+  promotion, newsletter and app pages, banners) and a product photo (`image_url`, or `image_unavailable`). The
+  report page shows the photo (embedded from a downloaded `image_file`, real JPEG/PNG/WebP/GIF up to 400 KB only),
+  "free from" thresholds and the code search result. Deep-mode workers report delivery, free-delivery threshold and
+  codes per shop, and a photo URL per offer.
+- `price-research` (0.6.0): discovery now starts on the search engine shoppers use, read in the isolated browser:
+  Google Shopping and Google web results (`google.pl` for Poland), with Bing or DuckDuckGo as fallback. The
+  built-in web search tool only supplements it, because it can run from another country and has no shopping
+  results (a run missed Amazon.pl this way). `audit` fails in every depth until a `--kind search` source is
+  `done`. The isolated browser is now required. On a CAPTCHA the skill asks the user to solve it in the visible
+  browser window and continues; it never solves or bypasses it itself. The report page no longer crashes when the
+  ledger has unconfirmed or rejected rows.
+- `price-research` (0.7.0): multi-buy and conditional promotions are priced by the ledger tool from their
+  mechanic (`promo`: `2+1`, `second:-50%`, `second:2.00`, `each:3@9.89`, `price:X`) with the condition in
+  `promo_requires` (app, card, coupon, membership); rankings use the total paid for the packs the deal needs,
+  and app and loyalty-card prices count by default (`scope.conditions`). `audit` fails when a confirmed offer
+  describes such a deal without `promo` or when an offer is set aside only because it needs an app or card (a
+  run left a Lidl Plus deal out of the ranking this way). New `channel` input and discovery round R2b for
+  in-store promotions: nearby chains' own leaflet lists, upcoming leaflets and app coupons. The report page is
+  redesigned: compact headline card, runners-up as cards, one- or two-line ranking rows with a "you pay"
+  column, promotion chips and a details row for long evidence, larger photos that enlarge on click, card layout
+  on phones, and each photo embedded once (a 12 MB page dropped to 3.4 MB).
+- `price-research` (0.7.1): states that the report design is fixed in `tools/render_report.py`; a run never
+  edits the page's HTML or CSS or loads design guidance, it only fills the ledger and runs the renderer.
+- `price-research` (0.8.0): `SKILL.md` is shorter (428 lines instead of 559). The discovery rounds and the
+  checkpoint checklist moved to `references/discovery-rounds.md` and `references/checkpoints.md`, linked directly
+  from `SKILL.md`; the content is unchanged.
+- `knowledge/skill-authoring/anthropic-skill-best-practices.md`: Anthropic's skill authoring best practices
+  (frontmatter limits, conciseness, progressive disclosure, workflows, evaluations, scripts), with the source,
+  the date read and where this repository enforces each point.
+- `skill-builder` (0.4.0): follows Anthropic's skill authoring best practices. A new skill starts with at least
+  three evaluation scenarios in `tests/evals.json`, written before the skill text; a review step checks the
+  best-practices list; a final step runs each scenario in a fresh sub-agent and fixes the misses.
+- `scripts/validate_structure.py` checks the machine-checkable parts of Anthropic's guidance: `name` up to 64
+  characters without `anthropic` or `claude`, `description` up to 1,024 characters in the third person, no XML
+  tags, a `SKILL.md` body under 500 lines, every detail file linked directly from `SKILL.md` and not linking on to
+  other Markdown files, a `Contents` heading in detail files over 100 lines, and at least three complete scenarios
+  in `tests/evals.json` when the file exists.
+- `design-review` (0.1.0): audits an existing interface or designs a new one (web pages, data reports,
+  dashboards, mobile apps, tool landing pages). It measures web pages in the isolated browser at 390, 768 and
+  1366 px in light and dark (`tools/measure_page.py` prepares the snippet, the browser saves `metrics.json` and
+  screenshots), turns the measurements into findings with `tools/check_metrics.py` (thresholds from the principles
+  catalogue, the same problem merged across widths, judged findings added from `judged.json`, one table in severity
+  order, Polish or English), adds a fresh-eyes pass by a sub-agent and applies fixes only after the user accepts
+  them. Checklists per type in `references/`; evaluation scenarios in `tests/evals.json`.
+- `rules/ui-design-core.md`: eleven core rules every audited or designed screen must meet.
+- `knowledge/ui-design/ui-design-principles.md`: catalogue of UI design principles with stable ids and the measured
+  thresholds the audit uses.
+- `rules/environment-preflight.md` (0.2.0): says how a skill checks agent tools that are not in the catalog (an MCP
+  browser, a sub-agent): one harmless call each, reported in the same list.
+- `skill-builder` (0.4.1): the scaffold is created before the evaluation scenarios are written, because the scaffold
+  tool refuses an existing skill directory.
 - `skill-builder` (0.1.0): guides creation of a new skill, from scaffold to validated, installable skill.
 - `skill-builder/tools/scaffold_skill.py`: deterministic skeleton generator with validation and dry-run.
 - Tests for the scaffold tool.
@@ -29,6 +104,19 @@ All notable changes to this project are documented here. The format follows
 - `recipe-generator` (0.6.0): generates a printable recipe or process instruction in Markdown or PDF from
   a short or long-period template, using user text or internet sources; asks when the template is unclear.
   PDF defaults to A5 with a choice of A4, A6 or Letter; every template ends with a handwritten notes section.
+- `commands/`: user-invoked prompts, one Markdown file each, run as `/<name>`. Commands are not skills: they are
+  installed to `~/.claude/commands/` by `scripts/install_commands.py` and removed by `scripts/uninstall_commands.py`.
+  The installer keeps a manifest, detects local edits and refuses to overwrite files it did not install.
+- `commands/` files are validated as single files: `name` must equal the file name, and a command must not declare
+  `dependencies` or link to other files.
+- `commands/jira-comment.md` (0.1.2): formats session findings as a Jira Data Center comment in wiki markup, inside one
+  `text` block; adds the GitLab variant on request. Replaces the Factory command `jira-comment`. Blank lines before
+  lists and around headings and `{quote}` blocks, a pre-output checklist, and a run-every-step rule were added. Readability rules for code in `{{...}}`, Q/A pairs and labeled callouts were added.
+- `commands/gitlab-comment.md` (0.1.0): formats session findings as a GitLab MR or issue comment in GitLab-flavored
+  Markdown. Replaces the Factory command `gitlab-comment`.
+- `skill-builder` (0.3.0): creates commands as well as skills; `tools/scaffold_command.py` writes a command skeleton,
+  with tests for it.
+- Tests for the command installer, the command uninstaller and command validation.
 - `recipe-generator/templates/`: short one-page recipe template and long-period process template (Polish labels).
 - `recipe-generator/tools/check_recipe.py`: deterministic check of a generated recipe (placeholders, status, date,
   sources, Notatki, PDF page count and size), with tests in

@@ -1,0 +1,51 @@
+{
+  "skill": "design-review",
+  "scenarios": [
+    {
+      "id": "S1-audit-report-page",
+      "query": "Zrób audyt designu tej strony z raportem cen: tests/fixtures/report-before.html",
+      "files": ["tests/fixtures/report-before.html"],
+      "expected_behavior": [
+        "Runs the preflight and asks for the missing inputs (who uses the page and its one job) before measuring, or states the defaults it took from the request",
+        "Measures the page in the isolated browser at 390, 768 and 1366 px and in light and dark color schemes, with screenshots",
+        "Finds horizontal page overflow at 390 px, the opening block taller than about 40% of the first screen, uneven and tall table rows caused by long text in narrow columns, more than 7 table columns, thumbnails under 48 px, text under 12 px and low-contrast text",
+        "Reports each finding with severity (critical, important, minor), where it is, the measurement, the principle id it breaks and a concrete fix",
+        "Puts the findings in priority order and lists what was not measured",
+        "Does not change the audited file before the user accepts the fixes"
+      ]
+    },
+    {
+      "id": "S2-design-dashboard",
+      "query": "Zaprojektuj dashboard do śledzenia wydatków domowych: kategorie, budżet miesięczny, wydatki dzienne z ostatnich 90 dni.",
+      "files": [],
+      "expected_behavior": [
+        "Asks who uses the dashboard and the one question it must answer, and any constraints, before designing",
+        "Writes a design plan first: hierarchy (summary before detail), grid, color tokens for light and dark, type roles, states encoded as chips or color, phone layout",
+        "Builds the page from the plan with example data clearly marked as examples",
+        "Measures the built page with the same tools and thresholds as an audit and fixes failures before presenting it",
+        "Presents the plan, the measurement table and the page; no horizontal overflow at 390 px and the summary is in the first screen"
+      ]
+    },
+    {
+      "id": "S3-native-mobile-from-screenshots",
+      "query": "Oceń design tej aplikacji mobilnej na podstawie zrzutów: ekran logowania, lista zamówień, szczegóły zamówienia.",
+      "files": [],
+      "expected_behavior": [
+        "Asks for the screenshots if they are not attached and for the app's main task",
+        "Uses the mobile checklist (touch targets, navigation, states such as empty, loading, error and offline, text size, safe areas)",
+        "Estimates sizes from the screenshots only where the scale is known and labels them as estimates",
+        "States clearly that no browser measurements were possible for a native app and which checks were therefore skipped",
+        "Reports findings in the same severity, principle and fix format as a measured audit"
+      ]
+    },
+    {
+      "id": "S4-must-not-trigger",
+      "query": "Popraw literówkę w README i dodaj endpoint /orders do backendu API.",
+      "files": [],
+      "expected_behavior": [
+        "Does not start a design review or a design plan",
+        "Handles the request as ordinary editing and coding work"
+      ]
+    }
+  ]
+}

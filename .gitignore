@@ -1,9 +1,3 @@
-# Working data: only the .gitkeep placeholders are versioned
-inputs/*
-!inputs/.gitkeep
-outputs/*
-!outputs/.gitkeep
-
 # Python
 __pycache__/
 *.py[cod]

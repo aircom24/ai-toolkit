@@ -35,14 +35,13 @@ repository.
 ├── CHANGELOG.md         # version history and how to record changes
 ├── .gitignore
 ├── skills/              # one directory per skill, each with SKILL.md
+├── commands/            # one Markdown file per command, run by the user as /<name>
 ├── rules/               # reusable principles, loaded explicitly by skills
 ├── templates/           # reusable document skeletons with placeholders
 ├── knowledge/           # reference material consulted on demand
 ├── tools/               # executable helpers used by skills or people
 ├── config/              # shared non-secret configuration and metadata
-├── inputs/              # working input data (not versioned, except .gitkeep)
-├── outputs/             # generated results (not versioned, except .gitkeep)
-├── tests/               # unittest suite and fixtures
+├── tests/               # toolkit tests (validator, installer, preflight) and fixtures
 └── scripts/             # maintenance scripts (install, uninstall, validate, list)
 ```
 
@@ -53,6 +52,7 @@ Each component directory has a `README.md` that explains its conventions.
 | Type | Location | Format | Activated by |
 |------|----------|--------|--------------|
 | Skill | `skills/<name>/SKILL.md` | Frontmatter: `name`, `description`, `version`, optional `dependencies` | `install_skills.py` |
+| Command | `commands/<name>.md` | Frontmatter: `name`, `description`, `version`, optional `argument-hint`; body is the prompt | `install_commands.py` |
 | Rule | `rules/<name>.md` | Frontmatter: `name`, `description`, `version` | A skill that declares it |
 | Template | `templates/<name>.md` | Frontmatter: `name`, `description`, `version` | A skill that declares it |
 | Knowledge | `knowledge/<topic>/<name>.md` | Frontmatter: `name`, `description`, `version` | A skill that declares it |
@@ -90,6 +90,7 @@ to `~/.claude/skills/<name>/_shared/<path>`, so an installed skill never refers 
 | To add | Steps |
 |--------|-------|
 | A skill | Create `skills/<name>/SKILL.md` (copy the structure of `example-skill`), run the validator, dry-run the install, add a changelog entry. |
+| A command | Create `commands/<name>.md` (see [`commands/README.md`](commands/README.md)), run the validator, dry-run `install_commands.py`, add a changelog entry. |
 | A rule | Create `rules/<name>.md` with frontmatter, add it to the table in `rules/README.md`, reference it from the skills that need it. |
 | A template | Create `templates/<name>.md` with frontmatter, add it to `templates/README.md`, reference it from the skills that need it. |
 | Knowledge | Create `knowledge/<topic>/<name>.md` with frontmatter; declare it only where it is used. |
@@ -127,11 +128,27 @@ it always lists locally changed files before deletion.
 
 Do not edit files under `~/.claude/skills/` by hand. Change the source here and reinstall.
 
+## Installing, updating and removing commands
+
+Commands are installed into `~/.claude/commands/` (override with `--target`), where Claude Code runs them as
+`/<name>`. `install_commands.py` uses the same actions and exit codes as the skill installer. It records every
+installed file in `.ai-toolkit-commands-manifest.json` inside that directory, so it detects local edits and never
+overwrites a file it did not install.
+
+```bash
+python3 scripts/install_commands.py --all --dry-run        # preview every command
+python3 scripts/install_commands.py jira-comment --yes     # install one command
+python3 scripts/uninstall_commands.py jira-comment --yes   # remove a managed command
+```
+
+The installed file drops the toolkit-only `name` and `version` keys; the body is copied unchanged. Do not edit
+files under `~/.claude/commands/` by hand. Change the source in `commands/` and reinstall.
+
 ## Validation and tests
 
 ```bash
 python3 scripts/validate_structure.py                  # structure, metadata, dependencies, links
-python3 -m unittest discover -s tests -v               # validator and installer tests
+python3 scripts/run_tests.py                           # all tests: toolkit and every skill's tests
 python3 scripts/list_components.py                     # overview of all components
 python3 scripts/list_components.py --type skills --json
 ```
@@ -140,9 +157,9 @@ The validator exits with `1` when it finds any error. Run both validator and tes
 
 ## Git workflow
 
-- Version all source: skills, rules, templates, knowledge, tools, config, docs and tests.
-- `inputs/` and `outputs/` are ignored, except their `.gitkeep` files.
-- To version a specific example deliberately, place it in `tests/fixtures/<name>/`, or force-add it with
+- Version all source: skills, commands, rules, templates, knowledge, tools, config, docs and tests.
+- To version a specific example deliberately, place it in `skills/<name>/tests/fixtures/` (or `tests/fixtures/` for
+  toolkit tests), or force-add it with
   `git add -f <path>`. Mention the reason in the commit message.
 - Commit small, focused changes with a descriptive message. Record user-visible changes in `CHANGELOG.md`.
 - Never commit secrets, tokens, credentials or personal data. `.gitignore` covers common cases, but review
