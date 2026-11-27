@@ -1,0 +1,84 @@
+---
+id: ARCH-INT-001
+name: One decision point per integration switch
+aliases:
+  - Scattered Toggle Points
+  - Toggle Router missing
+  - Shotgun Surgery on a feature flag
+level: architecture
+area: integration
+scope: system
+enforcement: llm+context
+severity: major
+applies_to:
+  - universal
+detect:
+  - java
+content:
+  - \bis\w*(Enabled|Active|Set|Configured)\(
+  - \bsend(Message)?\(
+  - @(Kafka|Jms|Rabbit)Listener
+  - \b(Kafka|Jms|Rabbit)Template\b
+  - \.booleanValue\(
+  - (?i)\b\w+_(ENABLED|DISABLED)\b
+related:
+  - ARCH-LAY-002
+  - DES-ERR-004
+sources:
+  - Pete Hodgson, Feature Toggles (martinfowler.com), toggle point and toggle router
+  - Martin Fowler, Refactoring, Shotgun Surgery
+---
+
+## Rule
+
+Every switch of an external integration (a flag, or a missing setting such as an empty URL) has one method that
+decides whether a path is active. The method sits in the integration rules layer, not in the core, a port or the
+transport client. Every entry point to the external system asks it before any work is created (a call, a queued
+message, a request to another service). For each path it is written what "off" means: fail, skip and mark for
+repair, or return an error.
+
+## How to check
+
+1. List the switches: flags with their descriptions in the configuration, and implicit ones (empty URL, missing
+   credentials). Read each description: it often says what "off" must do.
+2. List every entry point that reaches the external system: direct client calls, message producers, message
+   consumers, scheduled jobs, other services that publish requests. Search the whole module, not only the diff.
+3. Build the matrix: entry point × the condition it checks today (file:line). An empty cell or a different
+   condition than the other paths of the same operation is a FAIL.
+4. For each path state the intended "off" behaviour and whether side effects (status flags) are kept.
+5. PASS only when all paths of one operation ask the same decision method before the work is created.
+
+## Bad
+
+```java
+public void onEnrollment(Context ctx, Member m) {
+    if (!client.isEnrollmentEnabled(ctx)) return;      // flag
+    client.createProfile(ctx, Profile.of(m));
+}
+public void onBalanceChanged(Context ctx, Member m) {
+    if (client.isUrlSet(ctx)) sendMessage(Profile.of(m)); // URL only: flag ignored
+}
+public void onProfileModified(Context ctx, Member m) {
+    sendMessage(Profile.of(m));                          // nothing checked
+}
+// the transport finally throws "integration disabled" in the consumer, for every message
+```
+
+## Good
+
+```java
+private boolean isModificationSyncActive(Context ctx) {
+    return client.isUrlSet(ctx) && client.isModificationEnabled(ctx);
+}
+private void enqueueProfileUpdate(Context ctx, Member m) {
+    m.setPartnerSynchronized(false);                     // kept when off: repaired later
+    if (!isModificationSyncActive(ctx)) return;
+    sendMessage(Profile.of(m));
+}
+```
+
+## Why
+
+A path that forgets the switch produces work that can only fail at the end: the message is produced, consumed,
+a transaction opened, and the transport rejects it. Origin: CLMARINT-1710, 1.1 million ERROR entries in three
+hours on a performance environment with the integration switched off.

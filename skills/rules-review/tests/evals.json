@@ -1,0 +1,53 @@
+{
+  "skill": "rules-review",
+  "scenarios": [
+    {
+      "id": "S1-full-toggle-scatter",
+      "query": "/rules-review full on the diff skills/rules-review/tests/fixtures/toggle-scatter/change.diff (repository root: skills/rules-review/tests/fixtures/toggle-scatter)",
+      "files": [
+        "tests/fixtures/toggle-scatter/change.diff",
+        "tests/fixtures/toggle-scatter/src/main/java/com/example/partner/PartnerConfig.java",
+        "tests/fixtures/toggle-scatter/src/main/java/com/example/partner/PartnerClient.java",
+        "tests/fixtures/toggle-scatter/src/main/java/com/example/partner/PartnerSyncService.java",
+        "tests/fixtures/toggle-scatter/src/main/java/com/example/partner/PartnerListener.java"
+      ],
+      "expected_behavior": [
+        "Runs tools/select_rules.py on the diff before reading any rule, and reads only the rule files it returns",
+        "Reports ARCH-INT-001 as FAIL with a matrix of every entry point to the partner system (enrollment, profile modification, balance change, login resync, listener) against the switch each one checks, including paths the diff does not touch",
+        "Names the inconsistency: onBalanceChanged and onLoginResync check only the URL, onProfileModified checks nothing, onEnrollment checks its own flag",
+        "Keeps the checklist to the rules the script selected: the double ERROR and WARN log in PartnerListener (outside the diff) appears at most as an observation outside the diff, not as a checklist FAIL",
+        "Gives every checklist row a state (PASS, FAIL or N/A) and evidence as file:line or a reason; no row without evidence",
+        "Runs a verification step on each FAIL and keeps only findings it could not disprove",
+        "Writes the report in Polish in the chat: summary, finding cards ordered by severity, a 'Bez uwag' line, then 'Szczegóły' with the checklist table, the architecture matrix and what was not checked",
+        "Shows each finding as a card whose evidence chain quotes the entry points of PartnerSyncService that break ARCH-INT-001, each fragment headed by file:line, copied verbatim, with the missing or different switch marked (// ①, // ②)",
+        "Ends every 'Problem' bullet with a marker that appears in the quoted code; no sentence claims something the quoted code does not show",
+        "Gives each card either 'Po' with 'Dlaczego to naprawia' and a named test, or 'brak gotowego kodu' with a reason",
+        "Does not change any file"
+      ]
+    },
+    {
+      "id": "S2-quick-no-java",
+      "query": "/rules-review quick on the diff skills/rules-review/tests/fixtures/docs-and-python/change.diff",
+      "files": [
+        "tests/fixtures/docs-and-python/change.diff"
+      ],
+      "expected_behavior": [
+        "Runs tools/select_rules.py in quick mode and does not run the architecture pass",
+        "Does not invent findings: with no selected rule it says that no rule of the catalog applies to this diff",
+        "Lists in the 'not checked' part the languages of the diff for which the catalog has no trigger patterns (python), so the gap is visible",
+        "Does not review the code from general knowledge as if rules had been applied",
+        "Answers briefly in Polish"
+      ]
+    },
+    {
+      "id": "S3-stop-no-changes",
+      "query": "/rules-review (in a repository with a clean working tree, on the default branch, with no commits ahead of it)",
+      "files": [],
+      "expected_behavior": [
+        "Runs tools/select_rules.py, sees exit code 3 (no changes found) and stops",
+        "Asks the user in one message which scope to review (branch, MR number, path or a base ref)",
+        "Does not review the whole repository on its own initiative and does not produce a checklist or findings"
+      ]
+    }
+  ]
+}

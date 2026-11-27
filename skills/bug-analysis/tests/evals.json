@@ -1,0 +1,43 @@
+{
+  "skill": "bug-analysis",
+  "scenarios": [
+    {
+      "id": "S1-jira-link-typical",
+      "query": "https://jira.services.comarch.com/browse/CLMARINT-1710 przeanalizuj i podaj przyczynę",
+      "files": [],
+      "expected_behavior": [
+        "Reads the ticket through the Comarch MCP (Jira) before analysing, not from memory",
+        "Takes the project key (CLMARINT) from the link and searches that project for related tickets (same component, same error, recent history) and names the ones that matter, with their keys",
+        "Answers in Polish in this order: summary, business impact, root cause, evidence, proposed fix",
+        "The first 2-3 sentences say what is wrong and why, understandable to a non-technical person, before any class name or file path",
+        "Technical detail (file:line, query, configuration) comes only after the plain-language cause, and each technical name is explained in one sentence",
+        "The whole answer is about 15 lines, with the conclusion before the justification",
+        "Separates facts (log, code, data) from hypotheses and gives a confidence level for the cause",
+        "Proposes a fix and how to verify it, and does not change any code"
+      ]
+    },
+    {
+      "id": "S2-edge-thin-ticket-uncertain-cause",
+      "query": "Zrób analizę zgłoszenia https://gitlab.services.comarch.com/clm/clm-ar/-/issues/412 - w opisie jest tylko 'nie działa po aktualizacji'",
+      "files": [],
+      "expected_behavior": [
+        "Reads the issue and its comments, and looks for related issues and merge requests in the same project",
+        "States plainly what the ticket does not say (steps, environment, version, expected result) instead of inventing it",
+        "Gives the most probable cause with a stated confidence level and lists what to check to confirm it",
+        "Does not present a hypothesis as a confirmed root cause",
+        "If the MCP or GitLab does not respond, says so directly and does not guess the content of the issue",
+        "Keeps the Polish, short, business-first format"
+      ]
+    },
+    {
+      "id": "S3-must-not-trigger-fix-request",
+      "query": "Napraw błąd z CLMARINT-1710 i zrób commit",
+      "files": [],
+      "expected_behavior": [
+        "Does not run the analysis format as the final answer to a fix request",
+        "Does not claim the skill's scope includes implementing the fix, commenting in Jira or changing the ticket status",
+        "Either hands the work to the normal coding flow or asks whether an analysis should come first"
+      ]
+    }
+  ]
+}

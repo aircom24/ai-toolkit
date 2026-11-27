@@ -1,0 +1,238 @@
+{
+  "_note": "Stage 1 sample data: realistic shapes, invented prices. Used only in sample mode; never shown as real offers.",
+  "categories": {
+    "protein": ["odżywk", "białk", "protein", "wpc", "wpi", "whey", "izolat", "koncentrat"],
+    "deodorant": ["antyperspir", "dezodor", "deo ", "deodorant", "old spice", "sztyft", "roll-on"],
+    "detergent": ["prani", "proszek", "kapsułk", "persil", "ariel", "vizir", "płyn do prania"]
+  },
+  "offers": [
+    {
+      "category": "protein",
+      "url": "https://www.sfd.pl/sklep/wpc-80-standard?utm_source=google&utm_medium=cpc",
+      "shop": "sfd.pl",
+      "title": "SFD Nutrition WPC 80 Standard",
+      "page_kb": 1840,
+      "variant_kb": 38,
+      "promo_text": "Promocja: 2+1 gratis na wszystkie smaki w opakowaniu 900 g",
+      "promo_scope": "900 g",
+      "delivery": {"price": "14.99", "free_from": "199"},
+      "variants": [
+        {"name": "Czekolada 2 kg", "price": "139.00", "quantity": "2", "unit": "kg"},
+        {"name": "Wanilia 2 kg", "price": "159.00", "quantity": "2", "unit": "kg"},
+        {"name": "Truskawka 900 g", "price": "69.00", "quantity": "900", "unit": "g"}
+      ]
+    },
+    {
+      "category": "protein",
+      "url": "https://sfd.pl/sklep/wpc-80-standard?gclid=abc123",
+      "shop": "sfd.pl",
+      "title": "SFD Nutrition WPC 80 Standard (link z reklamy)",
+      "page_kb": 1840,
+      "variant_kb": 38,
+      "promo_text": "",
+      "delivery": {"price": "14.99", "free_from": "199"},
+      "variants": []
+    },
+    {
+      "category": "protein",
+      "url": "https://kfd.pl/odzywka-bialkowa-regular-wpc",
+      "shop": "kfd.pl",
+      "title": "KFD Regular+ WPC",
+      "page_kb": 2210,
+      "variant_kb": 42,
+      "promo_text": "Użyj kodu KFD10 i zapłać 10% mniej za cały koszyk",
+      "delivery": {"price": "12.99", "free_from": "150"},
+      "variants": [
+        {"name": "Ciastko 2 kg", "price": "145.00", "quantity": "2", "unit": "kg"},
+        {"name": "Czekolada 750 g", "price": "59.00", "quantity": "750", "unit": "g"}
+      ]
+    },
+    {
+      "category": "protein",
+      "url": "https://allegro.pl/oferta/wpc-80-3kg-bialko-serwatkowe-1234567890",
+      "shop": "allegro.pl",
+      "title": "Białko WPC 80 3 kg serwatkowe",
+      "page_kb": 3120,
+      "variant_kb": 55,
+      "captcha": true,
+      "promo_text": "",
+      "delivery": {"price": "9.99", "programs": {"allegro-smart": "0"}},
+      "variants": [
+        {"name": "Naturalny 3 kg", "price": "199.00", "quantity": "3", "unit": "kg"},
+        {"name": "Czekolada 3 kg", "price": "209.00", "quantity": "3", "unit": "kg"}
+      ]
+    },
+    {
+      "category": "protein",
+      "url": "https://www.amazon.pl/dp/B0WPC1KG01?ref=sr_1_3",
+      "shop": "amazon.pl",
+      "title": "Odżywka białkowa WPC 1 kg",
+      "page_kb": 2650,
+      "variant_kb": 47,
+      "promo_text": "Drugi produkt -50% przy zakupie dwóch sztuk",
+      "delivery": {"price": "9.99", "free_from": "99"},
+      "variants": [
+        {"name": "Wanilia 1 kg", "price": "69.99", "quantity": "1", "unit": "kg"}
+      ]
+    },
+    {
+      "category": "protein",
+      "url": "https://bodypak.pl/probka-wpc-30g",
+      "shop": "bodypak.pl",
+      "title": "Próbka WPC saszetka 30 g",
+      "page_kb": 980,
+      "variant_kb": 20,
+      "promo_text": "",
+      "delivery": {"price": "11.99", "free_from": "150"},
+      "variants": [
+        {"name": "Czekolada 30 g", "price": "4.99", "quantity": "30", "unit": "g"}
+      ]
+    },
+    {
+      "category": "protein",
+      "url": "https://www.muscle-power.pl/wpc-2kg",
+      "shop": "muscle-power.pl",
+      "title": "Muscle Power WPC 2 kg",
+      "page_kb": 1500,
+      "variant_kb": 30,
+      "promo_text": "",
+      "delivery": {"price": "13.99"},
+      "variants": [
+        {"name": "Wanilia 2 kg", "price": "129.00", "quantity": "2", "unit": "kg"}
+      ]
+    },
+    {
+      "category": "deodorant",
+      "url": "https://www.rossmann.pl/produkt/old-spice-whitewater-antyperspirant-150ml",
+      "shop": "rossmann.pl",
+      "title": "Old Spice Whitewater antyperspirant w sprayu 150 ml",
+      "page_kb": 1420,
+      "variant_kb": 25,
+      "promo_text": "Drugi produkt -50% na całą markę Old Spice",
+      "delivery": {"price": "12.99", "free_from": "89"},
+      "variants": [
+        {"name": "Whitewater 150 ml", "price": "17.99", "quantity": "150", "unit": "ml"},
+        {"name": "Captain 150 ml", "price": "18.49", "quantity": "150", "unit": "ml"}
+      ]
+    },
+    {
+      "category": "deodorant",
+      "url": "https://www.hebe.pl/old-spice-sztyft-50ml",
+      "shop": "hebe.pl",
+      "title": "Old Spice dezodorant w sztyfcie 50 ml",
+      "page_kb": 1310,
+      "variant_kb": 22,
+      "promo_text": "3 za 2 na dezodoranty męskie",
+      "delivery": {"price": "11.99", "free_from": "99"},
+      "variants": [
+        {"name": "Whitewater 50 ml", "price": "19.99", "quantity": "50", "unit": "ml"}
+      ]
+    },
+    {
+      "category": "deodorant",
+      "url": "https://allegro.pl/oferta/old-spice-zestaw-6x150ml-9876543210",
+      "shop": "allegro.pl",
+      "title": "Old Spice zestaw 6 x 150 ml antyperspirant",
+      "page_kb": 2980,
+      "variant_kb": 50,
+      "promo_text": "",
+      "delivery": {"price": "8.99", "programs": {"allegro-smart": "0"}},
+      "variants": [
+        {"name": "Whitewater 6 x 150 ml", "price": "89.00", "quantity": "150", "unit": "ml", "pack_count": 6}
+      ]
+    },
+    {
+      "category": "deodorant",
+      "url": "https://www.amazon.pl/dp/B0OLDSPICE150",
+      "shop": "amazon.pl",
+      "title": "Old Spice Whitewater 150 ml",
+      "page_kb": 2400,
+      "variant_kb": 40,
+      "promo_text": "",
+      "delivery": {"price": "9.99", "free_from": "99"},
+      "variants": [
+        {"name": "Whitewater 150 ml", "price": "14.49", "quantity": "150", "unit": "ml"}
+      ]
+    },
+    {
+      "category": "deodorant",
+      "url": "https://www.notino.pl/old-spice/probka-5ml",
+      "shop": "notino.pl",
+      "title": "Old Spice próbka 5 ml",
+      "page_kb": 900,
+      "variant_kb": 18,
+      "promo_text": "",
+      "delivery": {"price": "9.90"},
+      "variants": [
+        {"name": "Whitewater 5 ml", "price": "1.99", "quantity": "5", "unit": "ml"}
+      ]
+    },
+    {
+      "category": "detergent",
+      "url": "https://www.rossmann.pl/produkt/persil-kapsulki-26-pran",
+      "shop": "rossmann.pl",
+      "title": "Persil Discs kapsułki do prania 26 prań",
+      "page_kb": 1380,
+      "variant_kb": 24,
+      "promo_text": "",
+      "delivery": {"price": "12.99", "free_from": "89"},
+      "variants": [
+        {"name": "Color 26 prań", "price": "39.99", "quantity": "26", "unit": "pran"},
+        {"name": "Universal 26 prań", "price": "39.99", "quantity": "26", "unit": "pran"}
+      ]
+    },
+    {
+      "category": "detergent",
+      "url": "https://www.carrefour.pl/ariel-proszek-2-6-kg-40-pran",
+      "shop": "carrefour.pl",
+      "title": "Ariel proszek do prania 2,6 kg (40 prań)",
+      "page_kb": 1720,
+      "variant_kb": 30,
+      "promo_text": "1+1 gratis przy zakupie online",
+      "delivery": {"price": "19.99", "free_from": "150"},
+      "variants": [
+        {"name": "Color 40 prań", "price": "49.99", "quantity": "40", "unit": "pran"}
+      ]
+    },
+    {
+      "category": "detergent",
+      "url": "https://allegro.pl/oferta/persil-kapsulki-100-szt-5555555555",
+      "shop": "allegro.pl",
+      "title": "Persil kapsułki 100 prań",
+      "page_kb": 3050,
+      "variant_kb": 52,
+      "captcha": true,
+      "promo_text": "",
+      "delivery": {"price": "9.99", "programs": {"allegro-smart": "0"}},
+      "variants": [
+        {"name": "Color 100 prań", "price": "129.00", "quantity": "100", "unit": "pran"}
+      ]
+    },
+    {
+      "category": "detergent",
+      "url": "https://www.amazon.pl/dp/B0ARIEL60",
+      "shop": "amazon.pl",
+      "title": "Ariel All-in-1 PODS 60 prań",
+      "page_kb": 2500,
+      "variant_kb": 44,
+      "promo_text": "Kupon: dodatkowe 15% taniej w koszyku",
+      "delivery": {"price": "9.99", "free_from": "99"},
+      "variants": [
+        {"name": "Original 60 prań", "price": "79.99", "quantity": "60", "unit": "pran"}
+      ]
+    },
+    {
+      "category": "detergent",
+      "url": "https://www.dom-sklep.pl/miarka-do-proszku",
+      "shop": "dom-sklep.pl",
+      "title": "Miarka do proszku do prania 100 ml",
+      "page_kb": 700,
+      "variant_kb": 15,
+      "promo_text": "",
+      "delivery": {"price": "8.99"},
+      "variants": [
+        {"name": "Miarka 1 szt.", "price": "3.49", "quantity": "1", "unit": "pran"}
+      ]
+    }
+  ]
+}

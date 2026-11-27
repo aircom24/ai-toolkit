@@ -1,0 +1,67 @@
+---
+id: ARCH-LAY-002
+name: A port does not ask about adapter details
+aliases:
+  - Tell, Don't Ask across a port
+  - Leaky abstraction
+level: architecture
+area: layering
+scope: module
+enforcement: llm
+severity: minor
+applies_to:
+  - universal
+detect:
+  - java
+paths:
+  - **/*Delegate*.java
+  - **/*Port*.java
+  - **/*Gateway*.java
+  - **/*Adapter*.java
+content:
+  - boolean\s+is\w*(Enabled|Active|Configured)\(
+related:
+  - ARCH-INT-001
+sources:
+  - Andy Hunt and Dave Thomas, Tell, Don't Ask
+  - Joel Spolsky, The Law of Leaky Abstractions
+---
+
+## Rule
+
+An interface that lets the core use an optional integration (a port, delegate or gateway with a real and a no-op
+implementation) offers operations ("member enrolled", "profile changed"), not questions about the integration's
+own settings. Whether the integration acts is decided inside the adapter.
+
+## How to check
+
+1. Find the port interface and all its implementations, including the no-op one.
+2. For every `is…Enabled`/`is…Active` method on the port, find its callers in the core.
+3. FAIL when the core asks the port and then calls an operation of the same port ("ask, then tell"), or when the
+   no-op implementation has to implement a question that only makes sense for one adapter.
+4. PASS when the adapter checks its own switch inside the operation and the core only reports the event.
+5. The one acceptable reason to keep the question: it saves expensive work in the core that the adapter cannot
+   avoid. Say so in the evidence if the code shows it.
+
+## Bad
+
+```java
+// core
+if (profileSync.isEnrollmentSynchronizationEnabled(ctx) && hasIdentifier(form)) {
+    profileSync.createProfileOnEnrollment(ctx, loadMember(ctx, form.memberId()));
+}
+```
+
+## Good
+
+```java
+// core
+if (hasIdentifier(form)) {
+    profileSync.createProfileOnEnrollment(ctx, form.memberId());   // adapter checks its flag and loads the member
+}
+```
+
+## Why
+
+The question leaks a detail of one integration into the core and into every other implementation, and the
+adapter usually checks the same switch again, so the two checks can drift apart.

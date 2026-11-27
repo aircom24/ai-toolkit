@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,8 +15,9 @@ TOOL = Path(__file__).resolve().parent.parent / "tools" / "price_ledger.py"
 
 
 def run(*args: str) -> subprocess.CompletedProcess:
+    env = {**os.environ, "PRICE_RESEARCH_DASHBOARD": "/nonexistent/dashboard.json"}
     return subprocess.run(
-        [sys.executable, str(TOOL), *args], capture_output=True, text=True, check=False
+        [sys.executable, str(TOOL), *args], capture_output=True, text=True, check=False, env=env
     )
 
 
@@ -24,6 +27,8 @@ class LedgerCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.ledger = str(Path(self.tmp.name) / "ledger.json")
+        self.memory = Path(self.tmp.name) / "domains.json"
+        os.environ["PRICE_RESEARCH_DOMAINS"] = str(self.memory)
         result = run("init", self.ledger, "--scope", '{"country":"PL","currency":"PLN"}')
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -47,6 +52,7 @@ class LedgerCase(unittest.TestCase):
             "free_delivery_threshold": "unknown",
             "coupon_checked": "shop promotions page: none",
             "image_unavailable": "no photo in the test",
+            "price_quote": f"{price} zł",
             **extra,
         }
         args = ["set", self.ledger, "--id", entry_id, "--status", "confirmed"]
@@ -61,6 +67,8 @@ class LedgerCase(unittest.TestCase):
         self.search()
         for domain in domains:
             self.assertEqual(run("source", "done", self.ledger, domain, "--pages", "1").returncode, 0)
+            self.assertEqual(run("source", "terms", self.ledger, domain, "--field",
+                                 "coupon_checked=test: none").returncode, 0)
         run("family", "add", self.ledger, "Family")
         run("family", "done", self.ledger, "Family", "--via", "aggregator page")
         run("saturation", self.ledger, "--new-rows", "0")
@@ -134,7 +142,7 @@ class LedgerTest(LedgerCase):
         self.assertIn("image_url must be an http(s) URL", output)
         self.assertNotIn("requires delivery cost", output)
         run("set", self.ledger, "--id", a, "--field", "free_delivery_threshold=200",
-            "--field", "image_url=https://shop.example/a.jpg")
+            "--field", "image_url=https://shop.example/a.jpg", "--field", "price_quote=10,00 zł")
         self.cover("shop.example")
         self.assertEqual(run("audit", self.ledger).returncode, 0)
 
@@ -172,10 +180,6 @@ class LedgerTest(LedgerCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn(a, result.stderr)
 
-    def test_init_rejects_unknown_depth(self) -> None:
-        other = str(Path(self.tmp.name) / "other.json")
-        self.assertEqual(run("init", other, "--scope", '{"depth":"huge"}').returncode, 2)
-
     def test_set_keeps_numbers_as_given(self) -> None:
         a = self.add("https://shop.example/a")
         run("set", self.ledger, "--id", a, "--field", "item_price=349.00", "--field", "flag=true")
@@ -193,10 +197,10 @@ class LedgerTest(LedgerCase):
         a = self.add("https://shop.example/a")
         self.confirm(a, "10")
         output = run("audit", self.ledger).stdout
-        self.assertIn("source shop.example: not searched", output)
+        self.assertIn("source shop.example: no delivery and coupon terms", output)
         self.assertIn("no product families registered", output)
         self.assertIn("no saturation round recorded", output)
-        run("source", "done", self.ledger, "shop.example", "--pages", "3")
+        run("source", "terms", self.ledger, "shop.example", "--field", "coupon_checked=pepper.pl: none")
         run("family", "add", self.ledger, "Brand Isolate")
         self.assertIn("family Brand Isolate: sellers not checked", run("audit", self.ledger).stdout)
         run("family", "done", self.ledger, "brand isolate", "--via", "aggregator offers list")
@@ -212,25 +216,14 @@ class LedgerTest(LedgerCase):
         self.confirm(a, "10")
         run("source", "add", self.ledger, "google.pl", "--kind", "search")
         run("source", "block", self.ledger, "google.pl", "--reason", "CAPTCHA, user away")
-        run("source", "done", self.ledger, "shop.example", "--pages", "1")
+        run("source", "terms", self.ledger, "shop.example", "--field", "coupon_checked=pepper.pl: none")
         run("family", "add", self.ledger, "Family")
         run("family", "done", self.ledger, "Family", "--via", "shop search")
         run("saturation", self.ledger, "--new-rows", "0")
         self.assertIn("no search engine searched", run("audit", self.ledger).stdout)
-        run("source", "add", self.ledger, "bing.com", "--kind", "search")
-        run("source", "done", self.ledger, "bing.com", "--pages", "1")
+        run("source", "add", self.ledger, "duckduckgo.com", "--kind", "search")
+        run("source", "done", self.ledger, "duckduckgo.com", "--pages", "1")
         self.assertEqual(run("audit", self.ledger).returncode, 0)
-
-    def test_quick_depth_skips_coverage_gates(self) -> None:
-        quick = str(Path(self.tmp.name) / "quick.json")
-        run("init", quick, "--scope", '{"depth":"quick"}')
-        entry_id = run("add", quick, "--source", "s", "--url", "https://shop.example/a").stdout.strip()
-        run("set", quick, "--id", entry_id, "--status", "unconfirmed", "--reason", "no stock proof")
-        self.assertIn("no search engine searched", run("audit", quick).stdout)
-        self.search(quick)
-        result = run("audit", quick)
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("not exhaustive", result.stdout)
 
     def test_source_done_and_block_need_evidence(self) -> None:
         self.add("https://shop.example/a")
@@ -267,12 +260,53 @@ class LedgerTest(LedgerCase):
         shard.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
         result = run("import", self.ledger, str(shard))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("added=1 duplicates=1 sources=1 families=1", result.stdout)
+        self.assertIn("added=1 updated=0 duplicates=1 sources=1 families=1", result.stdout)
         data = self.data()
         self.assertEqual(data["entries"][1]["item_price"], "59.90")
         self.assertEqual({s["name"]: s["status"] for s in data["sources"]},
                          {"shop.example": "pending", "other.example": "done"})
         self.assertEqual(data["families"][0]["status"], "done")
+
+    def write_console_log(self, batch: str, records: list[dict]) -> Path:
+        """A Playwright MCP console log as tools/google_shopping.js leaves it."""
+        log = Path(self.tmp.name) / "logs" / "console-2026-11-11T21-15-25-066Z.log"
+        log.parent.mkdir(exist_ok=True)
+        rows = ["[     816ms] [ERROR] Failed to load resource @ https://example.com/x:1"]
+        rows += [f"[   45611ms] [LOG] PRICE_SHARD {batch} {json.dumps(r, ensure_ascii=False)} @ :1"
+                 for r in records]
+        rows.append(f"[   45612ms] [LOG] PRICE_SHARD other {json.dumps(records[0])} @ :1")
+        log.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        return log
+
+    def test_import_console_reads_one_batch(self) -> None:
+        records = [
+            {"type": "offer", "source": "R1: google shopping: x", "title": 'Proszek "XL" 4,4 kg',
+             "url": "https://shop.example/p?offerId=1", "search_price": "54,99 zł"},
+            {"type": "offer", "source": "R1: google shopping: x", "url": "https://other.example/q"},
+            {"type": "source", "name": "listing.example", "found_via": "R1: google web: x"},
+        ]
+        log = self.write_console_log("gs1", records)
+        result = run("import-console", self.ledger, str(log.parent), "--batch", "gs1", "--expect", "3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("added=2 updated=0 duplicates=0 sources=1", result.stdout)
+        self.assertIn("54,99 zł", result.stdout)
+        data = self.data()
+        self.assertEqual(data["entries"][0]["title"], 'Proszek "XL" 4,4 kg')
+        self.assertEqual(data["entries"][0]["search_price"], "54,99 zł")
+        self.assertIn("listing.example", {s["name"] for s in data["sources"]})
+
+        again = run("import-console", self.ledger, f"{log}#L2-L4", "--batch", "gs1")
+        self.assertIn("added=0 updated=0 duplicates=2", again.stdout)
+
+    def test_import_console_rejects_missing_or_short_batch(self) -> None:
+        log = self.write_console_log("gs2", [{"type": "offer", "source": "s", "url": "https://a.example/1"}])
+        missing = run("import-console", self.ledger, str(log), "--batch", "nope")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("no PRICE_SHARD lines", missing.stderr)
+        short = run("import-console", self.ledger, str(log), "--batch", "gs2", "--expect", "5")
+        self.assertEqual(short.returncode, 2)
+        self.assertIn("expected 5", short.stderr)
+        self.assertEqual(self.data()["entries"], [])
 
     def test_rank_unit_value_is_rounded(self) -> None:
         a = self.add("https://shop.example/a", "A")
@@ -299,17 +333,26 @@ class LedgerTest(LedgerCase):
         self.assertEqual((out[1]["delta"], out[1]["delta_pct"]), ("9.34", "12"))
         self.assertIn("PLN/kg", run("rank", self.ledger, "--metric", "unit").stdout)
 
-    def test_unit_rank_rejects_unknown_and_mixed_units(self) -> None:
+    def test_unit_rank_groups_mixed_units_and_rejects_unknown(self) -> None:
         a = self.add("https://shop.example/a", "A")
         b = self.add("https://shop.example/b", "B")
+        c = self.add("https://shop.example/c", "C")
         self.confirm(a, "10", quantity_value="1", quantity_unit="kg")
         self.confirm(b, "10", quantity_value="1", quantity_unit="l")
+        self.confirm(c, "12", quantity_value="500", quantity_unit="ml")
         self.cover("shop.example")
         result = run("rank", self.ledger, "--metric", "unit")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("mixes units", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PLN/l", result.stdout)
+        self.assertIn(f"not in this ranking (unit group kg; rank with --unit-group kg): {a}", result.stdout)
+        self.assertEqual([r["id"] for r in self.rank_json("unit")], [b, c])
+        grams = run("rank", self.ledger, "--metric", "unit", "--unit-group", "kg", "--json")
+        self.assertEqual([r["id"] for r in json.loads(grams.stdout)], [a])
+        self.assertEqual(run("rank", self.ledger, "--metric", "unit", "--unit-group", "m").returncode, 2)
         run("set", self.ledger, "--id", b, "--field", "quantity_unit=bag")
-        self.assertIn("unknown quantity_unit", run("rank", self.ledger, "--metric", "unit").stderr)
+        row = next(e for e in self.data()["entries"] if e["id"] == b)
+        self.assertEqual((row.get("quantity_unit"), row["quantity_note"]), (None, "as written: 1 bag"))
+        self.assertIn(f"missing for: {b}", run("rank", self.ledger, "--metric", "unit").stderr)
 
     def test_effective_uses_coupon_delivery_and_final_price(self) -> None:
         a = self.add("https://shop.example/a", "A")
@@ -525,3 +568,330 @@ class PromoTest(LedgerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunFlowTest(LedgerCase):
+    """One procedure: queries, packages for agents, the browser queue, shop terms and the dashboard."""
+
+    def test_price_must_be_quoted_and_match_the_search_card(self) -> None:
+        shard = Path(self.tmp.name) / "r1.jsonl"
+        shard.write_text(json.dumps({"type": "offer", "source": "R1: google shopping: vizir",
+                                     "url": "https://allegro.pl/oferta/1", "title": "Vizir 4,4 kg",
+                                     "search_price": "53,99 zł"}) + "\n", encoding="utf-8")
+        run("import", self.ledger, str(shard))
+        # The Allegro case: the page shows "-40% 89,99 zł, najniższa z 30 dni 53,99 zł".
+        run("set", self.ledger, "--id", "offer-0001", "--status", "unconfirmed", "--reason", "could not read the price")
+        output = run("audit", self.ledger).stdout
+        self.assertIn("set aside over the price without price_quote", output)
+        self.confirm("offer-0001", "89.99", price_quote="")
+        output = run("audit", self.ledger).stdout
+        self.assertIn("confirmed requires price_quote", output)
+        self.assertIn("differs from the search card", output)
+        run("set", self.ledger, "--id", "offer-0001", "--field", "price_quote=-40% 89,99 zł · najniższa z 30 dni 53,99 zł",
+            "--field", "price_note=card showed the 30-day low, not the current price")
+        output = run("audit", self.ledger).stdout
+        self.assertNotIn("offer-0001: page price", output)
+        self.assertNotIn("price_quote", output)
+
+    def test_queries_are_tracked_and_closed_by_import(self) -> None:
+        run("query", "add", self.ledger, "vizir proszek", "--kind", "both")
+        self.assertIn("pending=2", run("query", "list", self.ledger).stdout)
+        shard = Path(self.tmp.name) / "q.jsonl"
+        lines = [{"type": "query", "text": "vizir  proszek", "kind": "shopping", "engine": "google.pl", "found": 2},
+                 {"type": "offer", "source": "R1", "url": "https://a.example/1"},
+                 {"type": "offer", "source": "R1", "url": "https://b.example/2"}]
+        shard.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+        run("import", self.ledger, str(shard))
+        listing = run("query", "list", self.ledger).stdout
+        self.assertIn("found=2 new=2", listing)
+        self.assertIn("pending=1", listing)
+        self.assertIn("query google.pl web 'vizir proszek': not run", run("audit", self.ledger).stdout)
+
+    def test_terms_are_inherited_and_membership_delivery_applies(self) -> None:
+        run("init", str(Path(self.tmp.name) / "m.json"))
+        ledger = str(Path(self.tmp.name) / "smart.json")
+        run("init", ledger, "--scope", '{"currency":"PLN","memberships":["allegro-smart"]}')
+        self.ledger = ledger
+        a = self.add("https://allegro.pl/oferta/a")
+        b = self.add("https://allegro.pl/oferta/b")
+        for entry_id, program in ((a, "allegro-smart"), (b, "")):
+            fields = {"title": "X", "item_price": "50", "seller": "SklepX", "stock_status": "in stock",
+                      "evidence_url": "https://allegro.pl", "checked_at": "2026-11-12", "price_quote": "50,00 zł",
+                      "image_unavailable": "test", "program": program}
+            args = ["set", ledger, "--id", entry_id, "--status", "confirmed"]
+            for key, value in fields.items():
+                args += ["--field", f"{key}={value}"]
+            run(*args)
+        run("source", "terms", ledger, "allegro.pl", "--field", "coupon_checked=pepper.pl: none",
+            "--field", "free_delivery_threshold=none")
+        run("source", "terms", ledger, "allegro.pl", "--seller", "SklepX", "--field", "delivery_price=9.99",
+            "--field", "member_program=allegro-smart", "--field", "member_delivery_price=0",
+            "--field", "member_free_from=45")
+        bad = run("source", "terms", ledger, "allegro.pl", "--field", "smart=yes")
+        self.assertEqual(bad.returncode, 2)
+        self.cover("allegro.pl")
+        self.assertEqual(run("audit", ledger).returncode, 0, run("audit", ledger).stdout)
+        ranked = json.loads(run("rank", ledger, "--metric", "effective", "--json").stdout)
+        self.assertEqual([(r["id"], r["value"]) for r in ranked], [(a, "50.00"), (b, "59.99")])
+
+    def test_package_splits_by_domain_and_skips_browser_domains(self) -> None:
+        for i in range(20):
+            self.add(f"https://shop{i % 3}.example/p{i}")
+        self.add("https://allegro.pl/oferta/1")
+        run("source", "access", self.ledger, "allegro.pl", "--mode", "user", "--reason", "CAPTCHA (DataDome)")
+        out_dir = Path(self.tmp.name) / "packages"
+        result = run("package", self.ledger, "--out-dir", str(out_dir), "--per-agent", "8", "--max", "4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("packages=3 offers=20 browser_queue=1", result.stdout)
+        briefs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(out_dir.glob("package-*.json"))]
+        domains = [d for brief in briefs for d in brief["domains"]]
+        self.assertEqual(sorted(domains), ["shop0.example", "shop1.example", "shop2.example"])
+        self.assertIn("allegro.pl | user: CAPTCHA (DataDome)", run("queue", self.ledger).stdout)
+        again = run("package", self.ledger, "--out-dir", str(out_dir))
+        self.assertIn("packages=0 offers=0", again.stdout)
+
+    def test_worker_shard_updates_rows_and_status_feeds_the_dashboard(self) -> None:
+        run("query", "add", self.ledger, "vizir", "--kind", "both")
+        a = self.add("https://shop.example/a")
+        out_dir = Path(self.tmp.name) / "packages"
+        run("package", self.ledger, "--out-dir", str(out_dir))
+        shard = out_dir / "shard-A.jsonl"
+        shard.write_text("\n".join(json.dumps(x) for x in [
+            {"type": "offer", "id": a, "url": "https://shop.example/a", "source": "worker A",
+             "status": "unconfirmed", "reason": "out of stock", "price_quote": "12,99 zł"},
+            {"type": "source", "name": "shop.example", "access": "fetch",
+             "terms": {"delivery_price": "11.99", "coupon_checked": "none"}},
+        ]) + "\n", encoding="utf-8")
+        self.assertIn("updated=1", run("import", self.ledger, str(shard)).stdout)
+        run("stage", self.ledger, "C3", "waiting", "--note", "CAPTCHA on allegro.pl", "--why", "Solve it in the window")
+        snap_path = Path(self.tmp.name) / "snap.json"
+        result = run("status", self.ledger, "--out", str(snap_path))
+        seq = int(result.stdout.split("doc_id=ledger-")[1][:4])
+        snap = json.loads(snap_path.read_text(encoding="utf-8"))
+        self.assertEqual(snap["status"]["kind"], "waiting")
+        self.assertEqual(snap["agents"], [{"id": "A", "domains": ["shop.example"], "done": 1, "total": 1}])
+        self.assertEqual(snap["counters"]["queries"], [0, 2])
+        self.assertEqual(next(s for s in snap["stages"] if s["id"] == "C2")["progress"], "1/1")
+        self.assertEqual(snap["log"][0][1], "user")
+        second = run("status", self.ledger, "--out", str(snap_path))
+        self.assertIn(f"doc_id=ledger-{seq + 1:04d}", second.stdout)
+
+    def test_init_rejects_depth(self) -> None:
+        other = str(Path(self.tmp.name) / "d.json")
+        self.assertEqual(run("init", other, "--scope", '{"depth":"quick"}').returncode, 2)
+
+    def test_changes_print_a_dashboard_push_when_due(self) -> None:
+        first = run("stage", self.ledger, "B2", "active", "--note", "query 1 of 8")
+        self.assertIn("DASHBOARD: push this update now", first.stderr)
+        self.assertIn("collection=snapshots doc_id=ledger-0001", first.stderr)
+        snapshot = Path(self.ledger).with_suffix("") / "snapshot.json"
+        self.assertEqual(json.loads(snapshot.read_text(encoding="utf-8"))["status"]["what"], "query 1 of 8")
+        quiet = run("add", self.ledger, "--source", "test", "--url", "https://shop.example/x")
+        self.assertEqual(quiet.stdout.strip(), "offer-0001")
+        self.assertNotIn("DASHBOARD", quiet.stderr)
+        self.assertIn("doc_id=ledger-0002", run("stage", self.ledger, "B2", "done").stderr)
+        self.assertNotIn("DASHBOARD", run("stage", self.ledger, "B2", "done").stderr)
+
+    def test_query_batch_lists_pending_queries_for_the_extractor(self) -> None:
+        for text in ("persil 10 kg", "vizir 7,15 kg", "ariel 5,5 kg"):
+            run("query", "add", self.ledger, text)
+        run("query", "add", self.ledger, "persil proszek", "--kind", "both")
+        out = run("query", "batch", self.ledger, "--max", "3").stdout
+        token = out.split("navigate: about:blank#pr=")[1].split()[0]
+        spec = json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode("utf-8"))
+        self.assertEqual(spec["engine"], "www.google.pl")
+        self.assertEqual([q["text"] for q in spec["queries"]], ["persil 10 kg", "vizir 7,15 kg", "ariel 5,5 kg"])
+        self.assertIn("2 left after this batch", out)
+
+    def test_leads_that_repeat_known_cards_close_themselves(self) -> None:
+        shard = Path(self.tmp.name) / "leads.jsonl"
+        lines = [
+            {"type": "offer", "source": "B2", "url": "https://allegro.pl/oferta/1",
+             "title": "Vizir Proszek Do Prania Kolorowych Tkanin, 4.4 kg, 80 Prań 53,99 zł 90 zł Allegro +10,49 zł za wysyłkę",
+             "search_price": "53,99 zł"},
+            {"type": "lead", "text": "WyprzedażVizir Proszek Do Prania Kolorowych Tkanin, 4.4 kg, 80 Prań53,99 zł90 złAllegro+10,49 zł",
+             "search_price": "53,99 zł"},
+            {"type": "lead", "text": "Persil Color Proszek do prania 36,95 zł i inne ceny", "search_price": "36,95 zł"},
+            {"type": "lead", "text": "Ariel 10 kg za 65 zł?! YouTube · Wyświetlenia: 3 tys.", "search_price": "65 zł"},
+            {"type": "lead", "text": "CzystySklep.plhttps://www.czystysklep.pl/vizir-m1650Vizir proszek 39,99 zł",
+             "search_price": "39,99 zł"},
+            {"type": "lead", "text": "Omo Professional 5.4kg 49,99 zł Aston", "search_price": "49,99 zł"},
+        ]
+        shard.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in lines) + "\n", encoding="utf-8")
+        self.assertIn("leads_closed=4", run("import", self.ledger, str(shard)).stdout)
+        data = self.data()
+        self.assertEqual([l["status"] for l in data["leads"]], ["done", "done", "done", "done", "pending"])
+        self.assertEqual(data["leads"][0]["offer"], "offer-0001")
+        self.assertEqual(data["families"][0]["name"], "Persil Color Proszek do prania")
+        self.assertIn("czystysklep.pl", {s["name"] for s in data["sources"]})
+
+
+class MultipackTest(LedgerCase):
+    def rank_json(self, metric: str, *extra: str) -> list[dict]:
+        result = run("rank", self.ledger, "--metric", metric, "--json", *extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_audit_catches_multipack_titles_without_pack_count(self) -> None:
+        titles = ["Old Spice Whitewater 6 x 50ml", "2x Old Spice Epic Legend 50 ml", "Zestaw 3 szt. Old Spice",
+                  "Old Spice 50 ml x 6", "Deo 4-pak"]
+        ids = [self.add(f"https://shop.example/{i}", t) for i, t in enumerate(titles)]
+        single = self.add("https://shop.example/single", "Old Spice Original 50 ml, 1 szt.")
+        for entry_id, title in zip(ids + [single], titles + ["Old Spice Original 50 ml, 1 szt."]):
+            self.confirm(entry_id, "60", title=title, delivery_price="0")
+        self.cover("shop.example")
+        output = run("audit", self.ledger).stdout
+        for entry_id in ids:
+            self.assertIn(f"{entry_id}: title reads like a multipack", output)
+        self.assertNotIn(f"{single}: title reads like", output)
+        run("set", self.ledger, "--id", ",".join(ids[:4]), "--field", "pack_count=6")
+        run("set", self.ledger, "--id", ids[4], "--field", "pack_none=4-pak is the brand line name")
+        self.assertEqual(run("audit", self.ledger).returncode, 0, run("audit", self.ledger).stdout)
+        run("set", self.ledger, "--id", ids[0], "--field", "pack_count=1.5")
+        self.assertIn("pack_count must be a whole number", run("audit", self.ledger).stdout)
+
+    def test_piece_metric_compares_multipacks_per_item(self) -> None:
+        single = self.add("https://shop.example/single", "Stick 50 ml")
+        six = self.add("https://shop.example/six", "Stick 6 x 50 ml")
+        self.confirm(single, "10.99", delivery_price="0", quantity_value="50", quantity_unit="ml",
+                     title="Stick 50 ml")
+        self.confirm(six, "63.00", delivery_price="4.50", pack_count="6",
+                     quantity_value="50", quantity_unit="ml", title="Stick 6 x 50 ml")
+        self.cover("shop.example")
+        self.assertEqual([(r["id"], r["value"]) for r in self.rank_json("effective")],
+                         [(single, "10.99"), (six, "67.50")])
+        piece = self.rank_json("piece")
+        self.assertEqual([(r["id"], r["value"], r["pack_count"]) for r in piece],
+                         [(single, "10.99", "1"), (six, "11.25", "6")])
+        unit = self.rank_json("unit")
+        self.assertEqual([(r["id"], r["value"]) for r in unit], [(six, "210.00"), (single, "219.80")])
+        self.assertIn("Stick 6 x 50 ml [6x]", run("rank", self.ledger, "--metric", "piece").stdout)
+
+    def test_piece_uses_promo_packs_and_coupon(self) -> None:
+        a = self.add("https://shop.example/a", "Stick 50 ml")
+        self.confirm(a, "20", promo="2+1", delivery_price="3", coupon_price="35", quantity_value="50",
+                     quantity_unit="ml")
+        self.cover("shop.example")
+        self.assertEqual(self.rank_json("piece")[0]["value"], "12.67")
+
+    def test_report_shows_items_per_pack_and_per_item_price(self) -> None:
+        single = self.add("https://shop.example/single", "Stick 50 ml")
+        six = self.add("https://shop.example/six", "Stick 6 x 50 ml")
+        self.confirm(single, "10.99", delivery_price="0", quantity_value="50", quantity_unit="ml")
+        self.confirm(six, "63.00", delivery_price="4.50", pack_count="6", quantity_value="50", quantity_unit="ml")
+        self.cover("shop.example")
+        out = str(Path(self.tmp.name) / "report.html")
+        result = subprocess.run([sys.executable, str(RENDER), self.ledger, out, "--metric", "piece",
+                                 "--metric", "effective", "--lang", "pl"],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        html = Path(out).read_text(encoding="utf-8")
+        self.assertIn("Za sztukę", html)
+        self.assertIn("6 × 50 ml", html)
+        self.assertIn("10,50\u00a0zł/szt.", html)
+
+
+class ThroughputTest(LedgerCase):
+    def test_same_marketplace_offer_under_two_urls_is_one_row(self) -> None:
+        a = self.add("https://www.amazon.pl/Old-Spice-Whitewater/dp/B0059HA9HS/ref=asc_df?tag=x&psc=1")
+        dup = run("add", self.ledger, "--source", "t", "--url", "https://www.amazon.pl/dp/B0059HA9HS?th=1")
+        self.assertEqual(dup.returncode, 2)
+        self.assertIn(f"same offer already exists: {a} (amazon.pl:B0059HA9HS)", dup.stderr)
+        b = self.add("https://allegro.pl/oferta/old-spice-whitewater-50ml-15020782825")
+        shard = Path(self.tmp.name) / "s.jsonl"
+        shard.write_text(json.dumps({"type": "offer", "source": "B2", "url":
+                                     "https://allegro.pl/produkt/old-spice-x?offerId=15020782825"}) + "\n",
+                         encoding="utf-8")
+        self.assertIn("duplicates=1", run("import", self.ledger, str(shard)).stdout)
+        self.assertEqual(len(self.data()["entries"]), 2)
+        self.assertEqual(self.data()["entries"][1]["product_key"], "allegro.pl:15020782825")
+        self.assertNotEqual(a, b)
+
+    def test_bulk_set_and_rows_triage(self) -> None:
+        a = self.add("https://shop.example/a", "Old Spice spray 150 ml")
+        b = self.add("https://shop.example/b", "Old Spice żel pod prysznic")
+        c = self.add("https://shop.example/c", "Old Spice sztyft 50 ml")
+        listing = run("rows", self.ledger, "--status", "pending", "--match", "spray|żel")
+        self.assertIn(f"{a} | - | shop.example | Old Spice spray 150 ml", listing.stdout)
+        self.assertNotIn(c, listing.stdout)
+        self.assertIn("rows=2", listing.stdout)
+        result = run("set", self.ledger, "--id", f"{a},{b}", "--status", "rejected — evidence",
+                     "--reason", "not a stick (title)")
+        self.assertEqual(result.stdout.split(), [a, b])
+        statuses = {e["id"]: e["status"] for e in self.data()["entries"]}
+        self.assertEqual((statuses[a], statuses[b], statuses[c]), ("rejected — evidence",) * 2 + ("pending",))
+        self.assertEqual(run("set", self.ledger, "--id", "offer-0099", "--status", "pending").returncode, 2)
+
+    def test_import_parts_fill_url_and_normalize_worker_terms(self) -> None:
+        a = self.add("https://shop.example/a", "A")
+        b = self.add("https://shop.example/b", "B")
+        part1 = Path(self.tmp.name) / "shard-A-part1.jsonl"
+        part2 = Path(self.tmp.name) / "shard-A-part2.jsonl"
+        part1.write_text(json.dumps({"type": "offer", "id": a, "source": "worker A", "status": "unconfirmed",
+                                     "reason": "out of stock", "delivery_price": "unknown",
+                                     "quantity_value": "50", "quantity_unit": "unknown (title)"}) + "\n",
+                         encoding="utf-8")
+        part2.write_text("\n".join(json.dumps(x) for x in [
+            {"type": "offer", "id": b, "source": "worker A", "status": "unconfirmed", "reason": "no seller"},
+            {"type": "source", "name": "shop.example", "access": "browser", "note": "HTTP 403",
+             "terms": {"delivery_price": "20.00 netto", "free_delivery_threshold": "199 (app only)",
+                       "note": "blocked fetch", "coupon_checked": "none"},
+             "sellers": {"S": {"delivery_price": "8,99", "note": "x"}}},
+        ]) + "\n", encoding="utf-8")
+        result = run("import", self.ledger, str(part1), str(part2))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("updated=2", result.stdout)
+        data = self.data()
+        row = data["entries"][0]
+        self.assertNotIn("delivery_price", row)
+        self.assertIn("delivery as written: unknown", row["delivery_unknown"])
+        self.assertNotIn("quantity_unit", row)
+        source = next(s for s in data["sources"] if s["name"] == "shop.example")
+        self.assertNotIn("delivery_price", source["terms"])
+        self.assertEqual(source["terms"]["free_delivery_threshold"], "unknown")
+        self.assertIn("note: blocked fetch", source["terms"]["delivery_note"])
+        self.assertEqual(source["sellers"]["S"]["delivery_price"], "8.99")
+        self.assertEqual(run("source", "terms", self.ledger, "shop.example", "--field",
+                             "delivery_price=9.90").returncode, 0)
+        memory = json.loads(self.memory.read_text(encoding="utf-8"))
+        self.assertEqual(memory["shop.example"]["access"], "browser")
+
+    def test_remembered_browser_domains_skip_the_fetch_workers(self) -> None:
+        self.add("https://hard.example/a", "A")
+        run("source", "add", self.ledger, "hard.example")
+        run("source", "access", self.ledger, "hard.example", "--mode", "browser", "--reason", "HTTP 403")
+        other = str(Path(self.tmp.name) / "second.json")
+        run("init", other)
+        for i, price in enumerate(("19,99 zł", "9,99 zł", "14,99 zł")):
+            run("add", other, "--source", "t", "--url", f"https://hard.example/p{i}", "--title", f"P{i}")
+            run("set", other, "--id", f"offer-000{i + 1}", "--field", f"search_price={price}")
+        run("add", other, "--source", "t", "--url", "https://easy.example/x", "--title", "X")
+        run("set", other, "--id", "offer-0004", "--field", "search_price=5,00 zł")
+        run("add", other, "--source", "t", "--url", "https://easy2.example/y", "--title", "Y")
+        out_dir = Path(self.tmp.name) / "packages"
+        result = run("package", other, "--out-dir", str(out_dir))
+        self.assertIn("offers=2 browser_queue=3", result.stdout)
+        listing = Path(self.tmp.name) / "list.json"
+        queue = run("queue", other, "--out", str(listing), "--limit", "2")
+        self.assertIn("remembered: HTTP 403", queue.stdout)
+        self.assertEqual(json.loads(listing.read_text(encoding="utf-8")),
+                         [["offer-0002", "https://hard.example/p1"], ["offer-0003", "https://hard.example/p2"]])
+        run("source", "add", other, "hard.example")
+        run("source", "access", other, "hard.example", "--mode", "fetch")
+        self.assertNotIn("hard.example", json.loads(self.memory.read_text(encoding="utf-8")))
+
+    def test_queue_interleaves_domains_and_lists_missing_terms(self) -> None:
+        rows = [("a.example", "3,00 zł"), ("a.example", "1,00 zł"), ("b.example", "2,00 zł")]
+        for i, (domain, price) in enumerate(rows):
+            entry = self.add(f"https://{domain}/p{i}")
+            run("set", self.ledger, "--id", entry, "--field", f"search_price={price}",
+                "--field", "needs_browser=HTTP 403")
+        listing = Path(self.tmp.name) / "list.json"
+        run("queue", self.ledger, "--out", str(listing))
+        self.assertEqual([item[0] for item in json.loads(listing.read_text(encoding="utf-8"))],
+                         ["offer-0002", "offer-0003", "offer-0001"])
+        self.confirm("offer-0003", "2.00")
+        terms = Path(self.tmp.name) / "terms.json"
+        out = run("queue", self.ledger, "--terms", "--out", str(terms))
+        self.assertIn("terms:b.example | https://b.example/", out.stdout)
+        self.assertEqual(json.loads(terms.read_text(encoding="utf-8")), [["terms:b.example", "https://b.example/"]])

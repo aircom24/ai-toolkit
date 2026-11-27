@@ -1,0 +1,18 @@
+diff --git a/src/main/java/com/example/partner/PartnerSyncService.java b/src/main/java/com/example/partner/PartnerSyncService.java
+index 3f1c2a1..9b7d4e0 100644
+--- a/src/main/java/com/example/partner/PartnerSyncService.java
++++ b/src/main/java/com/example/partner/PartnerSyncService.java
+@@ -25,6 +25,13 @@ public class PartnerSyncService {
+         member.setPartnerSynchronized(false);
+     }
+
++    public void onBalanceChanged(Context ctx, Member member) {
++        if (client.isUrlSet(ctx)) {
++            sendMessage(Profile.of(member));
++            member.setPartnerSynchronized(false);
++        }
++    }
++
+     public void onLoginResync(Context ctx, Member member) {
+         if (client.isUrlSet(ctx) && !member.isPartnerSynchronized()) {
+             sendMessage(Profile.of(member));

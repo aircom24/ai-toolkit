@@ -1,0 +1,71 @@
+---
+id: DES-ERR-004
+name: An expected state is not an exception
+aliases:
+  - Exceptions as control flow
+  - Expected outcome reported as failure
+level: design
+area: error-handling
+scope: module
+enforcement: llm
+severity: major
+applies_to:
+  - universal
+detect:
+  - java
+content:
+  - throw\s+new\s+\w*Exception\(
+  - (?i)\b\w*_(DISABLED|NOT_CONFIGURED|NOT_SET|NOT_ENABLED)\b
+  - catch\s*\(
+related:
+  - LOG-002
+  - ARCH-INT-001
+sources:
+  - Joshua Bloch, Effective Java, Item 69 (use exceptions only for exceptional conditions)
+---
+
+## Rule
+
+A state the system is configured or designed to be in (an integration switched off, nothing to do, a member
+already synchronized) is handled by a normal branch: return, skip, or a result value. An exception for it is
+acceptable only at an API boundary where it is the designed answer to the caller (an error code in a response),
+and then it is not logged as a failure.
+
+## How to check
+
+1. For each thrown exception in the diff, ask: can this happen when everything works as configured? Read the
+   configuration descriptions and the callers.
+2. If yes, follow the exception to where it is caught. FAIL when it is caught in a normal flow (a listener, a job,
+   a loop) and logged or counted as an error.
+3. PASS when the expected state is a branch, or the exception is the designed answer of an API and is mapped to a
+   response without an error log. Name the mapper in the evidence.
+
+## Bad
+
+```java
+public void updateProfile(Context ctx, Profile p) throws PartnerException {
+    if (!isModificationEnabled(ctx)) {
+        throw new PartnerException("PARTNER_INTEGRATION_DISABLED");   // thrown for every queued message
+    }
+    ...
+}
+```
+
+## Good
+
+```java
+// The producer does not queue the update when the switch is off (ARCH-INT-001). The transport keeps its check
+// only as a last gate, and the consumer treats that case as a skip, not a failure.
+} catch (PartnerException e) {
+    if (e.isIntegrationDisabled()) {
+        LOG.debug("Partner integration disabled, update skipped. Member: {}", record.key());
+        return;
+    }
+    LOG.warn("Failed to publish profile update. Member: {}", record.key(), e);
+}
+```
+
+## Why
+
+An exception per expected event costs a stack trace, a log entry and often a rolled back or wasted transaction,
+and it buries real failures among expected ones.

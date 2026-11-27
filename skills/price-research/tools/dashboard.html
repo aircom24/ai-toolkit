@@ -1,0 +1,371 @@
+<title>Przebieg price-research</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: control panel — status banner, stage rail (vertical list on narrow screens), counters, then results,
+   agents, browser queue, leaflets and the event log. Blue means running, amber waiting for you, red blocked or
+   failed, green done, grey stale or idle. */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --sunk: #eceff4; --fg: #161a22; --muted: #566070; --line: #dbe0e8;
+  --run: #3451c7; --run-bg: #e6ebff;
+  --ok: #0a6e4c; --ok-bg: #ddf3ea;
+  --wait: #924505; --wait-bg: #fdf0dc;
+  --bad: #b01c1c; --bad-bg: #fde6e6;
+  --idle: #566070; --idle-bg: #e8ebf0;
+  --agent: #6d3fd1; --script: #0a6e4c;
+  --f-display: "Space Grotesk", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1218; --surface: #171b23; --sunk: #12151c; --fg: #e7eaf0; --muted: #a0a9b8; --line: #2a303b;
+  --run: #8ea2ff; --run-bg: #1e2646; --ok: #4fd1a1; --ok-bg: #11302a; --wait: #f2b25c; --wait-bg: #382812;
+  --bad: #ff8f8f; --bad-bg: #3a1717; --idle: #a0a9b8; --idle-bg: #232833;
+  --agent: #b9a2ff; --script: #4fd1a1; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1218; --surface: #171b23; --sunk: #12151c; --fg: #e7eaf0; --muted: #a0a9b8; --line: #2a303b;
+  --run: #8ea2ff; --run-bg: #1e2646; --ok: #4fd1a1; --ok-bg: #11302a; --wait: #f2b25c; --wait-bg: #382812;
+  --bad: #ff8f8f; --bad-bg: #3a1717; --idle: #a0a9b8; --idle-bg: #232833;
+  --agent: #b9a2ff; --script: #4fd1a1; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font: 14.5px/1.5 var(--f-body); }
+.wrap { max-width: 1280px; margin: 0 auto; padding-block: 24px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 18px; }
+h1, h2 { font-family: var(--f-display); margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(24px, 3.4vw, 32px); line-height: 1.15; }
+h2 { font-size: 15px; }
+.mono { font-family: var(--f-mono); }
+.num { font-variant-numeric: tabular-nums; }
+
+
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; align-items: flex-end; }
+.top .sub { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.clock { font: 600 13px var(--f-mono); color: var(--muted); display: flex; gap: 14px; }
+
+/* banner */
+.banner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; border-radius: 14px;
+  padding: 16px 20px; border: 1px solid; --tone: var(--run); --tone-bg: var(--run-bg);
+  background: var(--tone-bg); border-color: var(--tone); }
+.banner.waiting { --tone: var(--wait); --tone-bg: var(--wait-bg); }
+.banner.done { --tone: var(--ok); --tone-bg: var(--ok-bg); }
+.banner.failed { --tone: var(--bad); --tone-bg: var(--bad-bg); }
+.banner.stale { --tone: var(--idle); --tone-bg: var(--idle-bg); }
+.banner .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--tone); position: relative; }
+.banner .dot::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--tone);
+  opacity: .5; animation: ping 1.6s ease-out infinite; }
+.banner.done .dot::after, .banner.failed .dot::after, .banner.stale .dot::after { display: none; }
+@keyframes ping { from { transform: scale(.6); opacity: .7 } to { transform: scale(1.5); opacity: 0 } }
+.banner .what { font: 600 17px var(--f-display); }
+.banner .why { color: var(--muted); font-size: 13.5px; }
+.banner .why a { color: var(--tone); font-weight: 600; }
+.banner .since { font: 600 22px var(--f-mono); color: var(--tone); text-align: right; }
+.banner .since small { display: block; font: 500 12px var(--f-mono); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+
+/* stage rail */
+.rail { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.phase { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.phase .ph { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.phase .ph b { font: 600 13.5px var(--f-display); }
+.phase .ph span { font: 500 12px var(--f-mono); color: var(--muted); white-space: nowrap; }
+.phase.is-current { border-color: var(--run); }
+.phase.is-waiting { border-color: var(--wait); }
+.bar { height: 4px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--run); border-radius: 4px; }
+.phase.is-done .bar i, .bar.ok i { background: var(--ok); }
+.steps { display: flex; flex-direction: column; gap: 4px; }
+.step { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; padding: 5px 7px; border-radius: 7px; }
+.step .ic { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); }
+.step.done .ic { background: var(--ok); border-color: var(--ok); }
+.step.active { background: var(--run-bg); font-weight: 600; }
+.step.active .ic { border-color: var(--run); background: var(--run); }
+.step.waiting { background: var(--wait-bg); font-weight: 600; }
+.step.waiting .ic { border-color: var(--wait); background: var(--wait); }
+.step.failed { background: var(--bad-bg); font-weight: 600; }
+.step.failed .ic { border-color: var(--bad); background: var(--bad); }
+.step.todo { color: var(--muted); }
+.step em { font: 500 12px var(--f-mono); font-style: normal; color: var(--muted); white-space: nowrap; }
+.phase .oneline { display: none; }
+@media (max-width: 899px) {
+  .rail { grid-template-columns: 1fr; gap: 6px; }
+  .phase:not(.is-current):not(.is-waiting) { padding: 8px 12px; }
+  .phase:not(.is-current):not(.is-waiting) .bar,
+  .phase:not(.is-current):not(.is-waiting) .steps { display: none; }
+  .phase:not(.is-current):not(.is-waiting) .ph b::before { content: attr(data-mark) " "; color: var(--ok); }
+  .phase.is-todo .ph b::before { color: var(--muted) !important; }
+}
+
+/* counters */
+.counters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 599px) { .counters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ctr { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ctr.wide { grid-column: span 2; }
+.ctr .k { font: 500 12px var(--f-mono); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.ctr .v { font: 700 28px var(--f-display); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ctr .v small { font-size: 16px; color: var(--muted); font-weight: 500; }
+.ctr .v.bad { color: var(--bad); }
+.ctr .v.muted { color: var(--muted); }
+.ctr .d { font-size: 12.5px; color: var(--muted); }
+.ctr .d b { color: var(--ok); font-weight: 600; }
+.split { display: flex; height: 6px; border-radius: 4px; overflow: hidden; background: var(--sunk); margin-top: 6px; }
+.split i { display: block; height: 100%; }
+.stale-data .counters, .stale-data .main { opacity: .55; }
+
+/* main */
+.main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 899px) {
+  .main { display: flex; flex-direction: column; align-items: stretch; }
+  .col { display: contents; }
+  #p-leaders { order: 1; } #p-agents { order: 2; } #p-browser { order: 3; } #p-leaflets { order: 4; } #p-log { order: 5; }
+}
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel .hd { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 8px; }
+.panel .hd span { font: 500 12px var(--f-mono); color: var(--muted); }
+.empty { color: var(--muted); font-size: 13.5px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; }
+
+.agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 499px) { .agents { grid-template-columns: 1fr; } }
+.agent-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--sunk); }
+.agent-card .nm { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 600 13px var(--f-mono); }
+.agent-card .doms { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
+.rows { display: flex; flex-direction: column; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.row:last-child { border-bottom: none; }
+.row .t { overflow-wrap: anywhere; }
+.row .t small { display: block; color: var(--muted); font-size: 12.5px; }
+.chip { font: 500 12px var(--f-mono); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.ch-ok { background: var(--ok-bg); color: var(--ok); } .ch-wait { background: var(--wait-bg); color: var(--wait); }
+.ch-bad { background: var(--bad-bg); color: var(--bad); } .ch-run { background: var(--run-bg); color: var(--run); }
+.ch-idle { background: var(--idle-bg); color: var(--idle); }
+
+.leaders .row { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.leaders .pos { font: 700 15px var(--f-display); color: var(--muted); }
+.leaders .pr { font: 600 14px var(--f-mono); text-align: right; }
+.leaders .pr small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+
+.log { font: 12.5px/1.45 var(--f-mono); display: flex; flex-direction: column; max-height: 440px; overflow-y: auto; }
+.log > div { display: grid; grid-template-columns: 64px 64px minmax(0, 1fr); gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--line); align-items: baseline; }
+.log time { color: var(--muted); }
+.who { font-weight: 600; }
+.who-llm { color: var(--run); } .who-script { color: var(--script); } .who-agent { color: var(--agent); }
+.who-user { color: var(--wait); } .who-gate { color: var(--bad); }
+.log span:last-child { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .banner .dot::after { animation: none; } }
+.notice { padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); }
+.notice b { color: var(--fg); }
+</style>
+
+<div class="wrap" id="root">
+  <div class="notice" id="notice" hidden></div>
+
+  <div id="run" hidden>
+    <div class="top">
+      <div>
+        <h1 id="product"></h1>
+        <div class="sub" id="scope"></div>
+      </div>
+      <div class="clock num"><span id="elapsed"></span><span id="updated"></span></div>
+    </div>
+  </div>
+
+  <div class="banner" id="banner" role="status" aria-live="polite" hidden>
+    <div class="dot" aria-hidden="true"></div>
+    <div><div class="what" id="b-what"></div><div class="why" id="b-why"></div></div>
+    <div class="since num" id="b-since"></div>
+  </div>
+
+  <div class="rail" id="rail"></div>
+  <div class="counters" id="counters"></div>
+
+  <div class="main" id="main" hidden>
+    <div class="col">
+      <div class="panel" id="p-agents"><div class="hd"><h2 data-t="agents"></h2><span id="agents-sum"></span></div><div id="agents"></div></div>
+      <div class="panel" id="p-browser"><div class="hd"><h2 data-t="browserq"></h2><span data-t="browserqSub"></span></div><div id="browserq"></div></div>
+      <div class="panel" id="p-leaflets"><div class="hd"><h2 data-t="leaflets"></h2><span id="leaf-sum"></span></div><div id="leaflets"></div></div>
+    </div>
+    <div class="col">
+      <div class="panel leaders" id="p-leaders"><div class="hd"><h2 data-t="leaders"></h2><span id="lead-sum"></span></div><div id="leaders"></div></div>
+      <div class="panel" id="p-log"><div class="hd"><h2 data-t="log"></h2><span data-t="logSub"></span></div><div class="log" id="log"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Run dashboard of the price-research skill. Fixed page: a run never edits it. The skill writes one
+// snapshot document per update to the `snapshots` collection (price_ledger.py status); the page shows
+// the newest one and ticks its clocks locally.
+const T = {
+  pl: {
+    title: "Przebieg price-research", noDb: "Ta strona pokazuje przebiegi z bazy danych claude.ai. Zaloguj się, żeby je zobaczyć.",
+    empty: "<b>Brak przebiegów.</b> Dashboard wypełni się, gdy skill price-research zacznie pierwszy przebieg.",
+    loading: "Łączę się z bazą przebiegów…", slow: "Baza przebiegów jeszcze nie odpowiada. Stan może być nieaktualny.",
+    phases: { A: "Przygotowanie", B: "Odkrywanie", C: "Weryfikacja", D: "Warunki", E: "Wynik" },
+    stages: { A1: "Preflight", A2: "Wywiad", B1: "Mapa zapytań", B2: "Google Zakupy + web", B2b: "Ceneo i gazetki",
+      B3: "Saturacja", C1: "Paczki", C2: "Odczyt stron", C3: "Kolejka przeglądarki", D1: "Dostawa, kody, członkostwa",
+      E1: "Audyt i ranking", E2: "Kontrola liderów", E3: "Raport" },
+    lasts: "trwa", stateAt: "stan z", noNews: "Brak nowych danych od", lastKnown: "Ostatni znany stan:", maybeStopped: "Przebieg mógł się zatrzymać; sprawdź czat.",
+    unchanged: "bez zmian", st: { waiting: "czekam", running: "w toku", done: "gotowe", failed: "zatrzymany" },
+    queries: "Zapytania", queriesSub: "Google Zakupy i web", candidates: "Kandydaci", fromDomains: (n) => `z ${n} domen`,
+    leafletsK: "Gazetki", leafletsSub: (n) => `${n} sieci`, leafletsNone: "czytane w B2b", agentsK: "Agenci",
+    agentsNone: "startują w etapie C", agentsRun: "pracuje teraz", agentsDone: "wszyscy gotowi",
+    offers: "Oferty", confirmed: "potwierdzone", offerSplit: (o) => `${o.unconfirmed} niepotwierdzone · ${o.rejected} odrzucone · ${o.pending} czeka`,
+    coupons: "Kody rabatowe", couponsSub: (n) => `<b>${n}</b> sprawdzone w sklepie`, blocked: "Zablokowane",
+    blockedSub: (b) => b.length ? "domena " + b.join(", ") : "żadna domena",
+    agents: "Agenci weryfikujący", agentsSum: (r, d) => `${r} pracuje · ${d} gotowe`, working: "pracuje", ready: "gotowe",
+    agentsEmpty: "Agenci startują w etapie C1, gdy ledger podzieli kandydatów na paczki po domenach.",
+    browserq: "Kolejka przeglądarki", browserqSub: "główny agent, po kolei",
+    browserqEmpty: "Pusta. Trafiają tu strony, których nie da się odczytać bez przeglądarki: CAPTCHA, błąd 403, cena ładowana przez JavaScript.",
+    q: { ok: "odczytana", wait: "czeka na Ciebie", todo: "w kolejce", bad: "zablokowana" },
+    leaflets: "Gazetki i aplikacje", leafletsSum: (n) => `${n} z promocją na produkt`,
+    leafletsEmpty: "Gazetki sieci w promieniu 25 km będą czytane w etapie B2b, jeśli w wywiadzie wybrano zakupy w sklepach.",
+    l: { ok: "jest", none: "brak", run: "czytam" },
+    leaders: "Prowadzą teraz", leadersSum: (m) => `${m} · wstępnie, przed audytem`,
+    leadersEmpty: "Pierwsze potwierdzone oferty pojawią się w etapie C2, gdy agenci odczytają strony sklepów.",
+    log: "Dziennik", logSub: "najnowsze u góry", who: { llm: "LLM", script: "skrypt", agent: "agent", user: "Ty", gate: "bramka" },
+    memberships: "członkostwa", report: "Otwórz raport",
+  },
+  en: {
+    title: "price-research run", noDb: "This page shows runs from the claude.ai database. Sign in to see them.",
+    empty: "<b>No runs yet.</b> The dashboard fills in when the price-research skill starts its first run.",
+    loading: "Connecting to the run database…", slow: "The run database is not answering yet. The state may be out of date.",
+    phases: { A: "Setup", B: "Discovery", C: "Verification", D: "Terms", E: "Result" },
+    stages: { A1: "Preflight", A2: "Interview", B1: "Query map", B2: "Google Shopping + web", B2b: "Ceneo and leaflets",
+      B3: "Saturation", C1: "Packages", C2: "Page reading", C3: "Browser queue", D1: "Delivery, codes, memberships",
+      E1: "Audit and ranking", E2: "Leader recheck", E3: "Report" },
+    lasts: "running", stateAt: "state at", noNews: "No new data for", lastKnown: "Last known state:", maybeStopped: "The run may have stopped; check the chat.",
+    unchanged: "no change", st: { waiting: "waiting", running: "running", done: "done", failed: "stopped" },
+    queries: "Queries", queriesSub: "Google Shopping and web", candidates: "Candidates", fromDomains: (n) => `from ${n} domains`,
+    leafletsK: "Leaflets", leafletsSub: (n) => `${n} chains`, leafletsNone: "read in B2b", agentsK: "Agents",
+    agentsNone: "start in stage C", agentsRun: "working now", agentsDone: "all done",
+    offers: "Offers", confirmed: "confirmed", offerSplit: (o) => `${o.unconfirmed} unconfirmed · ${o.rejected} rejected · ${o.pending} waiting`,
+    coupons: "Discount codes", couponsSub: (n) => `<b>${n}</b> verified in the shop`, blocked: "Blocked",
+    blockedSub: (b) => b.length ? "domain " + b.join(", ") : "no domain",
+    agents: "Verification agents", agentsSum: (r, d) => `${r} working · ${d} done`, working: "working", ready: "done",
+    agentsEmpty: "Agents start in stage C1, when the ledger splits candidates into packages by domain.",
+    browserq: "Browser queue", browserqSub: "main agent, one by one",
+    browserqEmpty: "Empty. Pages that need the browser land here: CAPTCHA, HTTP 403, prices loaded by JavaScript.",
+    q: { ok: "read", wait: "waiting for you", todo: "queued", bad: "blocked" },
+    leaflets: "Leaflets and apps", leafletsSum: (n) => `${n} with a product offer`,
+    leafletsEmpty: "Leaflets of chains within 25 km are read in stage B2b when the interview chose in-store shopping.",
+    l: { ok: "found", none: "none", run: "reading" },
+    leaders: "Leading now", leadersSum: (m) => `${m} · provisional, before the audit`,
+    leadersEmpty: "The first confirmed offers appear in stage C2, when agents read the shop pages.",
+    log: "Log", logSub: "newest first", who: { llm: "LLM", script: "script", agent: "agent", user: "you", gate: "gate" },
+    memberships: "memberships", report: "Open the report",
+  },
+};
+const PHASES = { A: ["A1", "A2"], B: ["B1", "B2", "B2b", "B3"], C: ["C1", "C2", "C3"], D: ["D1"], E: ["E1", "E2", "E3"] };
+// The skill pushes snapshots between tool calls; a CAPTCHA wait can last 10 minutes without one.
+const STALE_MS = 15 * 60 * 1000;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(r).padStart(2, "0"); };
+const time = (iso) => new Date(iso).getTime();
+let t = T.pl;
+
+function notice(html) { const n = $("notice"); n.innerHTML = html; n.hidden = !html; }
+
+function render(st) {
+  t = T[st.lang] || T.pl;
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t[el.dataset.t]; });
+  ["run", "banner", "main"].forEach((id) => { $(id).hidden = false; });
+  const now = Date.now(), age = now - time(st.updated), status = st.status || {};
+  const stale = status.kind !== "done" && status.kind !== "failed" && age > STALE_MS;
+  $("root").classList.toggle("stale-data", stale);
+  $("product").textContent = st.product || t.title;
+  const sc = st.scope || {};
+  $("scope").innerHTML = [sc.market, sc.channel, sc.metric, sc.memberships?.length ? `${t.memberships}: ${sc.memberships.join(", ")}` : ""]
+    .filter(Boolean).map((s) => `<span>${esc(s)}</span>`).join("");
+  $("elapsed").textContent = `${t.lasts} ${mmss((status.kind === "done" ? time(st.updated) : now) - time(st.started))}`;
+  $("updated").textContent = `${t.stateAt} ${String(st.updated).slice(11, 19)}`;
+
+  const b = $("banner");
+  if (stale) {
+    b.className = "banner stale";
+    $("b-what").textContent = `${t.noNews} ${mmss(age)}`;
+    $("b-why").textContent = `${t.lastKnown} ${status.what || ""}. ${t.maybeStopped}`;
+    $("b-since").innerHTML = `${mmss(age)}<small>${t.unchanged}</small>`;
+  } else {
+    b.className = "banner " + (status.kind || "running");
+    $("b-what").textContent = status.what || "";
+    $("b-why").innerHTML = status.link ? `<a href="${esc(status.link)}" target="_blank" rel="noopener">${t.report}</a>` : esc(status.why);
+    $("b-since").innerHTML = (status.kind === "done" ? "✓" : mmss(now - time(status.since || st.updated))) + `<small>${t.st[status.kind] || ""}</small>`;
+  }
+
+  const byId = Object.fromEntries((st.stages || []).map((s) => [s.id, s]));
+  $("rail").innerHTML = Object.entries(PHASES).map(([phase, ids]) => {
+    const steps = ids.map((id) => byId[id] || { id, state: "todo", progress: "" });
+    const done = steps.filter((s) => s.state === "done").length, all = steps.length;
+    const waiting = steps.some((s) => s.state === "waiting" || s.state === "failed");
+    const current = steps.some((s) => s.state === "active");
+    const cls = done === all ? "is-done" : waiting ? "is-waiting is-current" : current ? "is-current" : "is-todo";
+    return `<div class="phase ${cls}"><div class="ph"><b data-mark="${done === all ? "✓" : "○"}">${phase} · ${esc(t.phases[phase])}</b><span>${done}/${all}</span></div>
+      <div class="bar"><i style="width:${Math.round(done / all * 100)}%"></i></div>
+      <div class="steps">${steps.map((s) => `<div class="step ${esc(s.state)}" title="${esc(s.note)}"><span class="ic" aria-hidden="true"></span><span>${esc(s.id)} ${esc(t.stages[s.id])}</span><em>${esc(s.progress)}</em></div>`).join("")}</div></div>`;
+  }).join("");
+
+  const c = st.counters || {}, o = c.offers || { confirmed: 0, unconfirmed: 0, rejected: 0, pending: 0 };
+  const tot = Math.max(1, o.confirmed + o.unconfirmed + o.rejected + o.pending), pct = (n) => (n / tot * 100).toFixed(1) + "%";
+  const agents = st.agents || [], running = agents.filter((a) => a.done < a.total).length;
+  const agentTile = !agents.length ? `<span class="v muted">0</span><span class="d">${t.agentsNone}</span>`
+    : running ? `<span class="v">${running}<small>/${agents.length}</small></span><span class="d">${t.agentsRun}</span>`
+    : `<span class="v">${agents.length}</span><span class="d"><b>${t.agentsDone}</b></span>`;
+  const q = c.queries || [0, 0], blocked = c.blocked || [], coupons = c.coupons || [0, 0];
+  $("counters").innerHTML = `
+    <div class="ctr"><span class="k">${t.queries}</span><span class="v">${q[0]}<small>/${q[1]}</small></span><span class="d">${t.queriesSub}</span></div>
+    <div class="ctr"><span class="k">${t.candidates}</span><span class="v">${c.candidates || 0}</span><span class="d">${t.fromDomains(c.domains || 0)}</span></div>
+    <div class="ctr"><span class="k">${t.leafletsK}</span><span class="v ${c.leaflets ? "" : "muted"}">${c.leaflets || 0}</span><span class="d">${c.chains ? t.leafletsSub(c.chains) : t.leafletsNone}</span></div>
+    <div class="ctr"><span class="k">${t.agentsK}</span>${agentTile}</div>
+    <div class="ctr wide"><span class="k">${t.offers}</span><span class="v">${o.confirmed}<small> ${t.confirmed}</small></span>
+      <span class="d">${t.offerSplit(o)}</span>
+      <div class="split" aria-hidden="true"><i style="width:${pct(o.confirmed)};background:var(--ok)"></i><i style="width:${pct(o.unconfirmed)};background:var(--wait)"></i><i style="width:${pct(o.rejected)};background:var(--bad)"></i></div></div>
+    <div class="ctr"><span class="k">${t.coupons}</span><span class="v">${coupons[0]}</span><span class="d">${t.couponsSub(coupons[1])}</span></div>
+    <div class="ctr"><span class="k">${t.blocked}</span><span class="v ${blocked.length ? "bad" : "muted"}">${blocked.length}</span><span class="d">${esc(t.blockedSub(blocked))}</span></div>`;
+
+  $("agents-sum").textContent = agents.length ? t.agentsSum(running, agents.length - running) : "";
+  $("agents").innerHTML = agents.length ? `<div class="agents">${agents.map((a) => { const fin = a.done >= a.total;
+    return `<div class="agent-card"><div class="nm"><span>Agent ${esc(a.id)} <span class="num" style="color:var(--muted);font-weight:500">${a.done}/${a.total}</span></span><span class="chip ${fin ? "ch-ok" : "ch-run"}">${fin ? t.ready : t.working}</span></div>
+      <div class="bar ${fin ? "ok" : ""}"><i style="width:${Math.round(a.done / Math.max(1, a.total) * 100)}%"></i></div>
+      <div class="doms">${(a.domains || []).map(esc).join(", ")}</div></div>`; }).join("")}</div>`
+    : `<div class="empty">${t.agentsEmpty}</div>`;
+
+  const qc = { ok: "ch-ok", wait: "ch-wait", todo: "ch-idle", bad: "ch-bad" }, bq = st.browserq || [];
+  $("browserq").innerHTML = bq.length ? `<div class="rows">${bq.map((r) => `<div class="row"><span class="t mono">${esc(r.url)}<small>${esc(r.why)}</small></span><span class="chip ${qc[r.state] || "ch-idle"}">${t.q[r.state] || esc(r.state)}</span></div>`).join("")}</div>`
+    : `<div class="empty">${t.browserqEmpty}</div>`;
+
+  const lc = { ok: "ch-ok", none: "ch-idle", run: "ch-run" }, lf = st.leaflets || [];
+  $("p-leaflets").hidden = !lf.length && /online/i.test(sc.channel || "") && !/sklep|store|gazet|leaflet/i.test(sc.channel || "");
+  $("leaf-sum").textContent = lf.length ? t.leafletsSum(lf.filter((l) => l.state === "ok").length) : "";
+  $("leaflets").innerHTML = lf.length ? `<div class="rows">${lf.map((l) => `<div class="row"><span class="t"><b>${esc(l.chain)}</b> ${esc(l.found)}<small>${esc(l.period)}</small></span><span class="chip ${lc[l.state] || "ch-idle"}">${t.l[l.state] || ""}</span></div>`).join("")}</div>`
+    : `<div class="empty">${t.leafletsEmpty}</div>`;
+
+  const ld = st.leaders || [];
+  $("lead-sum").textContent = ld.length ? t.leadersSum(st.leaders_metric || "") : "";
+  $("leaders").innerHTML = ld.length ? `<div class="rows">${ld.map((l, i) => `<div class="row"><span class="pos">${i + 1}</span>
+    <span class="t">${esc(l.title)}<small>${esc(l.seller)}</small></span><span class="pr num">${esc(l.price)}<small>${esc(l.pay)}</small></span></div>`).join("")}</div>`
+    : `<div class="empty">${t.leadersEmpty}</div>`;
+
+  $("log").innerHTML = (st.log || []).map(([tm, who, text]) => `<div><time>${esc(tm)}</time><span class="who who-${esc(who)}">${esc(t.who[who] || who)}</span><span>${esc(text)}</span></div>`).join("");
+}
+
+let latest = null;
+async function start() {
+  notice(T.pl.loading);
+  const db = await window.claude?.use?.("db");
+  if (!db) { notice(T.pl.noDb); return; }
+  const slow = setTimeout(() => { if (!latest) notice(T.pl.slow); }, 10000);
+  db.collection("snapshots").orderBy("updated", "desc").limit(1).onSnapshot((snap) => {
+    if (!snap.metadata.fromCache) clearTimeout(slow);
+    if (snap.empty) { if (!snap.metadata.fromCache) notice(T.pl.empty); return; }
+    latest = snap.docs[0].data();
+    notice("");
+    render(latest);
+  }, () => { clearTimeout(slow); notice(latest ? "" : T.pl.slow); });
+}
+setInterval(() => { if (latest) render(latest); }, 1000);
+start();
+</script>

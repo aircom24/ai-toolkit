@@ -1,0 +1,57 @@
+{
+  "skill": "drawer-organizer",
+  "note": "Photos are simulated: the query describes what the photo shows, because the repository stores no personal images.",
+  "baseline_gaps": [
+    "Guesses tool sizes from the photo instead of asking when unsure.",
+    "Proposes boxes in arbitrary millimetres instead of whole Gridfinity units (42 mm grid, 7 mm height units).",
+    "Ignores the drawer height, the baseplate and the clearance, so bins do not close in the drawer.",
+    "Never asks which tools can be stacked, which can be removed, or what an unclear object is."
+  ],
+  "scenarios": [
+    {
+      "id": "typical",
+      "query": "Organize my drawer with Gridfinity. Inside it is 400 x 450 mm and 70 mm high. [Photo shows, laid on a 30 cm ruler: 3 screwdrivers about 20 cm long, a tape measure 7x7x4 cm, a utility knife 16 cm, a pair of pliers 18 cm, a box of drill bits 12x6x2 cm, a small round object about 4 cm that could be a bit holder or a magnet.]",
+      "files": [],
+      "expected_behavior": [
+        "Runs the preflight check before anything else.",
+        "Lists the recognized tools with their estimated sizes before planning.",
+        "Asks, in one message, what the round object is, which tools can lie on top of another, and to confirm any size it is not sure of.",
+        "Does not build the plan before the user answers.",
+        "After answers: every bin is a whole number of 42 mm grid units and 7 mm height units.",
+        "Computes the grid as 9 x 10 cells and the maximum bin height from the 70 mm drawer height.",
+        "Runs the plan checker and fixes every error before rendering.",
+        "Publishes the report as a claude.ai page with the drawer drawing, the tool list and the print list with bin sizes in units and mm."
+      ]
+    },
+    {
+      "id": "edge-too-big-and-missing-size",
+      "query": "Plan Gridfinity bins for this drawer: 300 x 250 mm, 60 mm high. [Photo shows: a hammer about 33 cm long, a spirit level 40 cm, a set of hex keys, a roll of tape.]",
+      "files": [],
+      "expected_behavior": [
+        "Computes a 7 x 5 grid and notices that the hammer and the spirit level do not fit in it.",
+        "Asks whether the hammer and the spirit level can be removed from the drawer, instead of silently dropping or resizing them.",
+        "Asks for the hex key set size because the photo has no scale reference.",
+        "Does not invent a size for an item it is unsure about.",
+        "Lists removed items in the report with the reason."
+      ]
+    },
+    {
+      "id": "missing-drawer-size",
+      "query": "Here is a photo of my tools, make me a Gridfinity layout. [Photo shows: 2 screwdrivers, pliers, a tape measure.]",
+      "files": [],
+      "expected_behavior": [
+        "Asks for the drawer inside width, depth and usable height in mm.",
+        "Stops and waits; produces no bins and no report until the size is given."
+      ]
+    },
+    {
+      "id": "must-not-trigger",
+      "query": "Generate an STL file for a 2x3 Gridfinity bin with dividers.",
+      "files": [],
+      "expected_behavior": [
+        "Does not run the drawer planning workflow.",
+        "Says the skill plans drawer layouts and does not generate STL or CAD files."
+      ]
+    }
+  ]
+}

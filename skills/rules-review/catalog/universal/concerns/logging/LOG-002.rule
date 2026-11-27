@@ -1,0 +1,57 @@
+---
+id: LOG-002
+name: One log entry per failure
+aliases:
+  - Log and Throw
+  - Double logging
+level: design
+area: logging
+scope: diff
+enforcement: llm
+severity: minor
+applies_to:
+  - universal
+detect:
+  - java
+content:
+  - \b(LOG|log|logger|LOGGER)\.(error|warn)\(
+related:
+  - DES-ERR-004
+sources:
+  - Logging anti-patterns catalogue, Log and Throw
+---
+
+## Rule
+
+A failure is logged once, by the code that handles it and decides what happens next. Code that only passes the
+exception on does not log it. One handler does not log the same exception twice at two levels.
+
+## How to check
+
+1. For each `error`/`warn` call with an exception in the diff, look at what happens next in the same block.
+2. FAIL when the block also rethrows or wraps the exception (log and throw), or logs the same exception again at
+   another level.
+3. Follow a rethrown exception one caller up: FAIL also when that caller logs it again.
+4. PASS when exactly one place logs the failure with its stack trace, and the others add context to the exception
+   instead of logging.
+
+## Bad
+
+```java
+} catch (PartnerException e) {
+    LOG.error("Partner update failed", e);
+    LOG.warn("Failed to publish profile update. Member: {}", record.key(), e);
+}
+```
+
+## Good
+
+```java
+} catch (PartnerException e) {
+    LOG.warn("Failed to publish profile update. Member: {}", record.key(), e);
+}
+```
+
+## Why
+
+Every duplicate doubles the log volume of an incident and makes counts of errors meaningless.

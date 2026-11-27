@@ -1,0 +1,68 @@
+---
+id: ARCH-MSG-003
+name: Correlation id travels with every message
+aliases:
+  - Lost trace context
+  - Missing correlation id per message
+level: architecture
+area: messaging
+scope: system
+enforcement: llm+context
+severity: minor
+applies_to:
+  - universal
+detect:
+  - java
+content:
+  - @(Kafka|Jms|Rabbit)Listener
+  - \bonMessage\(
+  - \b(Kafka|Jms|Rabbit)Template\b
+  - \bsend(Message)?\(
+  - \bProducerRecord\b
+related:
+  - ARCH-INT-001
+sources:
+  - Gregor Hohpe and Bobby Woolf, Enterprise Integration Patterns, Correlation Identifier
+---
+
+## Rule
+
+The producer puts the correlation id of the request or job that caused the message into the message (a header).
+The consumer sets it in its logging and tracing context for each message before any work, and clears it after.
+A thread-local value left from an earlier message is not a correlation id.
+
+## How to check
+
+1. Find the producer of each touched topic or queue: does it add the correlation id header, or is a producer
+   interceptor registered that does?
+2. Find the consumer: does it read the header per message and set the logging context (MDC or the platform
+   holder), or is a consumer interceptor registered that does?
+3. FAIL when either side is missing, or the consumer builds a fresh context with no id. Evidence: file:line of the
+   send and of the listener entry.
+4. PASS when both sides carry the id, or a registered interceptor does it (name it and its configuration).
+
+## Bad
+
+```java
+@KafkaListener(topics = "partner-profile")
+public void onMessage(ConsumerRecord<String, Profile> record) {
+    Context ctx = Context.system();            // no id from the record header
+    client.updateProfile(ctx, record.value());
+}
+```
+
+## Good
+
+```java
+@KafkaListener(topics = "partner-profile")
+public void onMessage(ConsumerRecord<String, Profile> record) {
+    try (var ignored = Correlation.restore(record.headers())) {   // sets and clears the logging context
+        client.updateProfile(Context.system(), record.value());
+    }
+}
+```
+
+## Why
+
+Without the id an error in the consumer cannot be traced to the request or batch job that caused it. Origin:
+CLMARINT-1710, 1.1 million entries carried only two distinct correlation ids.

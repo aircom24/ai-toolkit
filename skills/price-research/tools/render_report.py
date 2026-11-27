@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import price_ledger as ledger  # noqa: E402
 
 CURRENCY_SYMBOLS = {"PLN": "zł", "EUR": "€", "USD": "$", "GBP": "£", "CZK": "Kč", "CHF": "CHF"}
-METRIC_ORDER = ("item", "unit", "active", "delivered", "effective")
+METRIC_ORDER = ("item", "unit", "active", "delivered", "effective", "piece")
 
 LABELS = {
     "en": {
@@ -48,9 +48,12 @@ LABELS = {
         "eyebrow": "Price research",
         "best": "Best verified offer",
         "by": {"item": "by item price", "unit": "by price per unit", "active": "by price per active unit",
-               "delivered": "by price with delivery", "effective": "by total you pay"},
+               "delivered": "by price with delivery", "effective": "by total you pay",
+               "piece": "by price per item, delivered"},
         "metric": {"item": "Per pack", "unit": "Per unit", "active": "Per active unit",
-                   "delivered": "With delivery", "effective": "You pay"},
+                   "delivered": "With delivery", "effective": "You pay", "piece": "Per item"},
+        "per_item": "{price} per item",
+        "unit_group": "Not in the “{metric}” ranking (sold in {unit}, not comparable)",
         "go": "Open offer",
         "runner": "Next best",
         "ranking": "Ranking of verified offers",
@@ -76,7 +79,6 @@ LABELS = {
         "rejected": "Rejected after checking",
         "method": "How this was checked",
         "checked": "Checked",
-        "depth": "Search depth",
         "market": "Market",
         "counts": {"discovered": "URLs found", "confirmed": "confirmed", "sources_done": "shops searched",
                    "blocked": "shops blocked", "families": "product families", "rounds": "saturation rounds",
@@ -85,7 +87,6 @@ LABELS = {
         "missing_for": "data missing for",
         "blocked_sources": "Blocked sources",
         "variants_unchecked": "other variants not priced",
-        "quick": "Quick search: coverage gates were skipped, so this is not an exhaustive result.",
         "none": "None.",
         "notes": "Notes",
         "open": "open",
@@ -111,9 +112,11 @@ LABELS = {
         "best": "Najlepsza sprawdzona oferta",
         "by": {"item": "wg ceny produktu", "unit": "wg ceny za jednostkę",
                "active": "wg ceny za jednostkę składnika", "delivered": "wg ceny z dostawą",
-               "effective": "wg kwoty do zapłaty"},
+               "effective": "wg kwoty do zapłaty", "piece": "wg ceny za sztukę z dostawą"},
         "metric": {"item": "Za opakowanie", "unit": "Za jednostkę", "active": "Za składnik",
-                   "delivered": "Z dostawą", "effective": "Do zapłaty"},
+                   "delivered": "Z dostawą", "effective": "Do zapłaty", "piece": "Za sztukę"},
+        "per_item": "{price}/szt.",
+        "unit_group": "Poza rankingiem „{metric}” (sprzedawane w {unit}, nieporównywalne)",
         "go": "Przejdź do oferty",
         "runner": "Kolejne najlepsze",
         "ranking": "Ranking sprawdzonych ofert",
@@ -139,7 +142,6 @@ LABELS = {
         "rejected": "Odrzucone po sprawdzeniu",
         "method": "Jak to sprawdzono",
         "checked": "Sprawdzono",
-        "depth": "Głębokość",
         "market": "Rynek",
         "counts": {"discovered": "znalezionych URL", "confirmed": "potwierdzonych",
                    "sources_done": "przeszukanych sklepów", "blocked": "zablokowanych sklepów",
@@ -149,7 +151,6 @@ LABELS = {
         "missing_for": "brak danych dla",
         "blocked_sources": "Zablokowane źródła",
         "variants_unchecked": "inne warianty niewycenione",
-        "quick": "Szybkie wyszukiwanie: pominięto bramki pokrycia, wynik nie jest wyczerpujący.",
         "none": "Brak.",
         "notes": "Uwagi",
         "open": "otwórz",
@@ -250,7 +251,9 @@ def quantity_text(entry: dict) -> str:
     value, unit = entry.get("quantity_value"), entry.get("quantity_unit")
     if value in (None, ""):
         return ""
-    return f"{value} {unit}".strip() if unit else str(value)
+    text = f"{value} {unit}".strip() if unit else str(value)
+    count = ledger.pack_count(entry)
+    return f"{count.normalize()} × {text}" if count > 1 else text
 
 
 def delivery_text(entry: dict, fmt: Formatter, t: dict) -> str:
@@ -425,6 +428,9 @@ def pay_html(entry: dict, data: dict, fmt: Formatter, t: dict) -> str:
     notes = []
     if packs > 1:
         notes.append(t["packs"].format(n=packs))
+    items = packs * ledger.pack_count(entry)
+    if items > 1:
+        notes.append(t["per_item"].format(price=fmt.money(ledger.money(total / items))))
     if ledger.promo_counted(entry, data):
         notes.append(t["regular_short"].format(price=fmt.money(entry.get("item_price"))))
     if notes:
@@ -879,12 +885,17 @@ def render(data: dict, metrics: list[str], lang: str, title: str | None, notes: 
     method_items = [t["conditions_note"].format(kinds=cond_text)]
     for metric, missing in partial:
         method_items.append(f"{t['not_ranked']}: {t['metric'][metric]}, {t['missing_for']} {', '.join(missing)}")
+    for metric, groups in sorted(data.get("_unit_excluded", {}).items()):
+        if metric not in {m for m, _, _ in ranked}:
+            continue
+        for unit, ids in sorted(groups.items()):
+            method_items.append(t["unit_group"].format(metric=t["metric"][metric], unit=unit) + ": " + ", ".join(ids))
     if blocked:
         method_items.append(t["blocked_sources"] + ": " + "; ".join(
             f"{s['name']} ({s.get('reason', '')})" for s in blocked))
     method_items += notes
     method_list = "".join(f"<li>{esc(item)}</li>" for item in method_items)
-    quick = f'<p class="banner">{esc(t["quick"])}</p>' if ledger.depth(data) == "quick" else ""
+    quick = ""
 
     filter_box = (f'<label class="filter" for="offer-filter">{esc(t["filter"])}'
                   f'<input id="offer-filter" type="search" placeholder="{esc(t["filter_ph"])}"></label>')
@@ -899,7 +910,7 @@ def render(data: dict, metrics: list[str], lang: str, title: str | None, notes: 
   <header>
     <p class="eyebrow">{esc(t["eyebrow"])}</p>
     <h1>{esc(product)}</h1>
-    <p class="meta"><span>{esc(t["checked"])}: {esc(checked_text)}</span><span>{esc(t["market"])}: {esc(market)}</span><span>{esc(t["conditions"])}: {esc(cond_text)}</span><span>{esc(t["depth"])}: {esc(ledger.depth(data))}</span></p>
+    <p class="meta"><span>{esc(t["checked"])}: {esc(checked_text)}</span><span>{esc(t["market"])}: {esc(market)}</span><span>{esc(t["conditions"])}: {esc(cond_text)}</span></p>
     {quick}
   </header>
   {hero(lead_metric, lead_rows, lead_unit, entries, data, fmt, t, base)}
@@ -942,7 +953,7 @@ def main() -> None:
     parser.add_argument("--title", help="product name for the page; default scope.product")
     parser.add_argument("--note", action="append", default=[], help="line for the method section; repeatable")
     args = parser.parse_args()
-    data = ledger.load(args.path)
+    data = ledger.load_resolved(args.path)
     page = render(data, args.metric, args.lang, args.title, args.note, args.path.resolve().parent)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(page, encoding="utf-8")
